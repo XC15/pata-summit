@@ -16,6 +16,7 @@ import {
 } from "./logic";
 import { hotspotScreen } from "./pano-math";
 import { PanoView } from "./pano-view";
+import { scenery } from "./scenery";
 import {
   claimHintWait,
   freshSave,
@@ -335,26 +336,48 @@ export class Game {
       maxR = Math.max(...nodes.map((node) => node.r));
     }
     const pad = 1.4;
-    const box = `${minC - pad} ${minR - pad} ${Math.max(1, maxC - minC) + pad * 2} ${Math.max(1, maxR - minR) + pad * 2}`;
+    const x = minC - pad;
+    const y = minR - pad;
+    const w = Math.max(1, maxC - minC) + pad * 2;
+    const h = Math.max(1, maxR - minR) + pad * 2;
     const parts = mechanisms.map((mechanism) => mechanism.template === "truss_rivet" ? this.trussSvg(mechanism.mechanism_id, mechanism.params as TrussParams, state, highlight) : this.circuitSvg(mechanism.mechanism_id, mechanism.params as CircuitParams, state, highlight)).join("");
-    return `<svg class="board${this.shake ? " shake" : ""}" viewBox="${box}" role="group" aria-label="机关">${parts}</svg>`;
+    return `<svg class="board${this.shake ? " shake" : ""}" viewBox="${x} ${y} ${w} ${h}" role="group" aria-label="机关">${scenery(level.level_id, stage, { x, y, w, h })}${parts}</svg>`;
   }
 
   private trussSvg(id: string, params: TrussParams, state: PuzzleState, highlight: string): string {
     const runtime = state.mechs[id];
-    const nodes = params.nodes.map((node) => `<circle class="socket" cx="${node.c}" cy="${node.r}" r="0.12"></circle>`).join("");
+    const openTargets = new Set<string>();
+    for (const beam of params.beams) {
+      if ((runtime.beams[beam.id] ?? beam.initial_deg) === beam.correct_deg) continue;
+      const pivot = params.nodes.find((node) => node.id === beam.pivot_node);
+      if (!pivot) continue;
+      const end = beamEnd(pivot.c, pivot.r, beam.correct_deg, beam.length);
+      const hit = params.nodes.find((node) => Math.hypot(node.c - end.c, node.r - end.r) < 0.02);
+      if (hit) openTargets.add(hit.id);
+    }
+    const nodes = params.nodes.map((node) => `<rect class="plate" x="${node.c - 0.16}" y="${node.r - 0.16}" width="0.32" height="0.32" rx="0.03"></rect><circle class="socket${openTargets.has(node.id) ? " target" : ""}" cx="${node.c}" cy="${node.r}" r="0.09"></circle>`).join("");
     const beams = params.beams.map((beam) => {
       const pivot = params.nodes.find((node) => node.id === beam.pivot_node)!;
-      const end = beamEnd(pivot.c, pivot.r, runtime.beams[beam.id] ?? beam.initial_deg, beam.length);
+      const angle = runtime.beams[beam.id] ?? beam.initial_deg;
+      const end = beamEnd(pivot.c, pivot.r, angle, beam.length);
       const hi = highlight === beam.id ? " hi" : "";
-      return `<line class="iron${hi}" data-beam-line="${beam.id}" x1="${pivot.c}" y1="${pivot.r}" x2="${end.c}" y2="${end.r}"></line>
-        <circle class="handle${hi}" data-handle="${beam.id}" data-mech="${id}" data-step="${beam.step_deg}" data-correct="${beam.correct_deg}" data-px="${pivot.c}" data-py="${pivot.r}" cx="${end.c}" cy="${end.r}" r="0.32" role="button" aria-label="钢梁 ${beam.id}，当前 ${runtime.beams[beam.id]} 度"></circle>`;
+      const set = angle === beam.correct_deg ? " set" : "";
+      return `<g class="member${set}${hi}">
+        <line class="iron" data-beam-line="${beam.id}" x1="${pivot.c}" y1="${pivot.r}" x2="${end.c}" y2="${end.r}"></line>
+        <line class="iron-core" x1="${pivot.c}" y1="${pivot.r}" x2="${end.c}" y2="${end.r}"></line>
+        <circle class="handle" data-handle="${beam.id}" data-mech="${id}" data-step="${beam.step_deg}" data-correct="${beam.correct_deg}" data-px="${pivot.c}" data-py="${pivot.r}" cx="${end.c}" cy="${end.r}" r="0.3" role="button" aria-label="钢梁 ${beam.id}，当前 ${angle} 度"></circle>
+        <circle class="bolt" cx="${end.c}" cy="${end.r}" r="0.09"></circle>
+      </g>`;
     }).join("");
     const rivets = params.nodes.filter((node) => node.rivet_turns > 0).map((node) => {
-      const done = (runtime.rivets[node.id] ?? 0) >= node.rivet_turns;
+      const got = runtime.rivets[node.id] ?? 0;
+      const done = got >= node.rivet_turns;
       const ready = params.beams.every((beam) => runtime.beams[beam.id] === beam.correct_deg);
-      const label = params.beams.length === 0 ? "主铆钉" : "";
-      return `<circle class="rivet${ready ? " ready" : ""}${highlight === node.id ? " hi" : ""}" data-rivet="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.28" role="button" aria-label="${label || "铆钉"} ${node.id}"></circle>${label ? `<text x="${node.c}" y="${node.r + 0.55}">${label}</text>` : ""}`;
+      const label = params.beams.length === 0 ? "主铆钉" : node.rivet_turns > 1 ? `${got}/${node.rivet_turns}` : "";
+      return `<circle class="rivet-plate" cx="${node.c}" cy="${node.r}" r="0.36"></circle>
+        <circle class="rivet${ready ? " ready" : ""}${done ? " done" : ""}${highlight === node.id ? " hi" : ""}" data-rivet="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.26" role="button" aria-label="${label || "铆钉"} ${node.id}"></circle>
+        <circle class="rivet-dot" cx="${node.c}" cy="${node.r}" r="0.06"></circle>
+        ${label ? `<text x="${node.c}" y="${node.r + 0.55}">${label}</text>` : ""}`;
     }).join("");
     return nodes + beams + rivets;
   }
@@ -371,7 +394,9 @@ export class Game {
     }).join("");
     const nodes = params.nodes.map((node) => {
       const lit = node.kind === "lamp" && params.solution_edges.slice(0, node.order ?? 0).every(([a, b]) => runtime.edges.includes(edgeKey(a, b)));
-      return `<circle class="port ${node.kind}${lit ? " lit" : ""}${highlight === node.id ? " hi" : ""}" data-port="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.34" role="button" aria-label="${esc(node.label_zh)}"></circle><text x="${node.c}" y="${node.r + 0.62}">${esc(node.label_zh)}</text>`;
+      const glow = lit ? `<circle class="glow" cx="${node.c}" cy="${node.r}" r="0.55"></circle>` : "";
+      const filament = node.kind === "lamp" ? `<path class="filament" d="M${node.c - 0.1} ${node.r + 0.04} L${node.c} ${node.r - 0.08} L${node.c + 0.1} ${node.r + 0.04}"></path>` : "";
+      return `<g class="lamp-node${lit ? " lit" : ""}">${glow}<circle class="port ${node.kind}${lit ? " lit" : ""}${highlight === node.id ? " hi" : ""}" data-port="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.34" role="button" aria-label="${esc(node.label_zh)}"></circle>${filament}<text x="${node.c}" y="${node.r + 0.62}">${esc(node.label_zh)}</text></g>`;
     }).join("");
     return `<line id="ghost" class="cable" x1="0" y1="0" x2="0" y2="0" visibility="hidden"></line>${cables}${nodes}`;
   }
