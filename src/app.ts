@@ -178,14 +178,14 @@ export class Game {
 
   private top(): string {
     if (this.screen.name === "settings" || this.screen.name === "credits" || this.screen.name === "ency") {
-      return `<header class="top"><b>${this.screen.name === "ency" ? "建筑百科" : this.screen.name === "credits" ? "全景素材来源" : "设置"}</b><span>齿轮 ${this.save.gears}</span></header>`;
+      return `<header class="top"><b>${this.screen.name === "ency" ? "建筑百科" : this.screen.name === "credits" ? "图片来源" : "设置"}</b><span>齿轮 ${this.save.gears}</span></header>`;
     }
     return `<header class="top"><span>齿轮 ${this.save.gears}</span></header>`;
   }
 
   private body(): string {
     const screen = this.screen;
-    if (screen.name === "map") return `<main class="content">${towers.map((tower) => this.towerCard(tower.tower_id)).join("")}</main>`;
+    if (screen.name === "map") return `<main class="content">${towers.map((tower) => this.towerCard(tower.tower_id)).join("")}<p class="muted photo-credit">塔卡是维基共享资源上的实拍，作者和许可见图片来源。</p></main>`;
     if (screen.name === "tower") return `<main class="content">${this.towerDetail(screen.towerId)}</main>`;
     if (screen.name === "levels") return `<main class="content">${this.levelList(screen.towerId)}</main>`;
     if (screen.name === "puzzle") return `<main class="content">${this.puzzleBody()}</main>`;
@@ -193,7 +193,7 @@ export class Game {
     if (screen.name === "card") return `<main class="content">${this.cardBody(screen.postcardId)}</main>`;
     if (screen.name === "ency") return `<main class="content ency">${this.encyBody()}</main>`;
     if (screen.name === "settings") return `<main class="content settings-list">${this.settingsBody()}</main>`;
-    return `<main class="content"><p>${esc(panoramaMeta.attribution_zh)}</p><p class="muted">许可类型：占位绘制。commercial_use = false。不能进入商店包。</p></main>`;
+    return `<main class="content"><h1>塔卡实拍</h1>${towerCredits()}<h1>全景</h1><p>${esc(panoramaMeta.attribution_zh)}</p><p class="muted">许可类型：占位绘制。commercial_use = false。不能进入商店包。</p></main>`;
   }
 
   private continueAction(): { label: string; act: string; id?: string } {
@@ -268,7 +268,7 @@ export class Game {
       const open = levels.find((level) => levelOpen(this.save, level) && (this.save.levels[level.level_id]?.best_stars ?? 0) < 1);
       status = open ? `第 ${open.index} 关` : "已登顶";
     }
-    return `<button class="tower-card" data-act="tower" data-id="${tower.tower_id}">${towerSvg(tower.tower_id)}<span><strong>${esc(tower.display_name_zh)}</strong><span class="muted">${esc(status)}</span><span class="muted">碎片 ${towerId === "eiffel" ? fragments(this.save) : 0}/8</span></span></button>`;
+    return `<button class="tower-card" data-act="tower" data-id="${tower.tower_id}">${towerPhoto(tower.tower_id, "thumb")}<span><strong>${esc(tower.display_name_zh)}</strong><span class="muted">${esc(status)}</span><span class="muted">碎片 ${towerId === "eiffel" ? fragments(this.save) : 0}/8</span></span></button>`;
   }
 
   private towerDetail(towerId: string): string {
@@ -279,7 +279,7 @@ export class Game {
     const extra = towerId === "eiffel" && pano
       ? `<button class="text-row" data-act="ency"><span>建筑百科</span></button><button class="text-row" data-act="collection"><span>明信片</span></button>`
       : `<p class="muted">登顶后开放百科和明信片。</p>`;
-    return `${towerSvg(tower.tower_id)}<h1>${esc(tower.display_name_zh)}</h1><p>${esc(tower.summary_zh)}</p><p>碎片 ${towerId === "eiffel" ? fragments(this.save) : 0}/8</p><p>徽章 ${towerId === "eiffel" ? badgeLabel(badge) : "未获得"}</p><p>全景 ${towerId === "eiffel" && pano ? (this.save.panorama_seen.eiffel ? "已观看" : "可观看") : "未开放"}</p>${unlocked ? "" : "<p class='muted'>这座塔还锁着。</p>"}${towerId === "eiffel" ? extra : unlocked ? "<p>试玩版只放入了埃菲尔铁塔的 8 关。解锁已经记下。</p>" : ""}`;
+    return `${towerPhoto(tower.tower_id, "hero")}<h1>${esc(tower.display_name_zh)}</h1><p>${esc(tower.summary_zh)}</p><p>碎片 ${towerId === "eiffel" ? fragments(this.save) : 0}/8</p><p>徽章 ${towerId === "eiffel" ? badgeLabel(badge) : "未获得"}</p><p>全景 ${towerId === "eiffel" && pano ? (this.save.panorama_seen.eiffel ? "已观看" : "可观看") : "未开放"}</p>${unlocked ? "" : "<p class='muted'>这座塔还锁着。</p>"}${towerId === "eiffel" ? extra : unlocked ? "<p>试玩版只放入了埃菲尔铁塔的 8 关。解锁已经记下。</p>" : ""}`;
   }
 
   private levelList(towerId: string): string {
@@ -489,7 +489,7 @@ export class Game {
       <div class="pin-row">${([["auto", "自动"], ["low", "省流量"], ["high", "高清"]] as const).map(([id, label]) => `<button data-act="quality" data-id="${id}">${settings.panorama_quality === id ? "● " : ""}${label}</button>`).join("")}</div>
       <button class="text-row" data-act="restore"><span>恢复购买</span></button>
       <button class="text-row" data-act="privacy"><span>隐私政策</span></button>
-      <button class="text-row" data-act="credits"><span>全景素材来源</span></button>
+      <button class="text-row" data-act="credits"><span>图片来源</span></button>
       <button class="text-row" data-act="wipe"><span>清除本机试玩进度</span></button>
       <p class="muted">试玩 0.1 · 正式版引擎 Unity 2022 LTS</p>`;
   }
@@ -1165,10 +1165,31 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
   ctx.fillText(row, x, top);
 }
 
-function towerSvg(id: string): string {
-  if (id === "tokyo") return `<svg viewBox="0 0 80 120"><rect x="34" y="8" width="12" height="100" fill="#f3ecdf"/><rect x="34" y="28" width="12" height="16" fill="#c44536"/><rect x="34" y="60" width="12" height="16" fill="#c44536"/><circle cx="40" cy="8" r="3" fill="#d7a441"/></svg>`;
-  if (id === "pisa") return `<svg viewBox="0 0 80 120"><g transform="rotate(-8 40 70)"><rect x="28" y="18" width="24" height="14" fill="none" stroke="#efe6d6"/><rect x="30" y="36" width="20" height="16" fill="none" stroke="#efe6d6"/><rect x="31" y="56" width="18" height="16" fill="none" stroke="#efe6d6"/><rect x="32" y="76" width="16" height="22" fill="none" stroke="#d7a441"/></g></svg>`;
-  return `<svg viewBox="0 0 80 120"><path d="M40 6 L58 112 H22 Z" fill="none" stroke="#d7a441" stroke-width="2"/><path d="M33 40 H47 M31 68 H49 M28 96 H52" stroke="#efe6d6"/></svg>`;
+const towerPhotos: Record<string, { src: string; alt: string; credit: string }> = {
+  eiffel: {
+    src: "/towers/eiffel.jpg",
+    alt: "埃菲尔铁塔",
+    credit: "埃菲尔铁塔：Adam Andrzejewski，CC BY 3.0。维基共享资源 File:Eiffel Tower Paris.jpg",
+  },
+  tokyo: {
+    src: "/towers/tokyo.jpg",
+    alt: "东京塔",
+    credit: "东京塔：Eckhard Pecher，CC BY 2.5。维基共享资源 File:Tokyo Tower 20060211.JPG",
+  },
+  pisa: {
+    src: "/towers/pisa.jpg",
+    alt: "比萨斜塔",
+    credit: "比萨斜塔：NotFromUtrecht，CC BY-SA 3.0。维基共享资源 File:Leaning Tower of Pisa (April 2012).jpg",
+  },
+};
+
+function towerPhoto(id: string, kind: "thumb" | "hero"): string {
+  const photo = towerPhotos[id] ?? towerPhotos.eiffel;
+  return `<img class="${kind === "hero" ? "tower-hero" : "tower-thumb"}" src="${photo.src}" alt="${photo.alt}">`;
+}
+
+function towerCredits(): string {
+  return Object.values(towerPhotos).map((photo) => `<p>${photo.credit}</p>`).join("") + `<p class="muted">塔卡按上面的知识共享许可使用，需署名。本页即署名。全景仍是占位绘制，不是这些照片。</p>`;
 }
 
 function cardArt(id: string): string {
