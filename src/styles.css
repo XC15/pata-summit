@@ -121,6 +121,8 @@ button, .primary {
 
 .stars { letter-spacing: 0.12em; color: #6a6258; }
 .stars .on { color: #d7a441; }
+.sheet .stars { margin: 0 0 10px; font-size: 22px; letter-spacing: 0.18em; }
+.sheet .stars .off { color: #c4b8a4; }
 
 .board-wrap {
   height: 100%;

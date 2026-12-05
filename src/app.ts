@@ -250,11 +250,7 @@ export class Game {
       return `<footer class="dock"><button data-act="back">返回</button></footer>`;
     }
     if (screen.name === "puzzle") {
-      if (this.overlay?.name === "settlement") {
-        const level = levelById(screen.levelId);
-        if (level?.is_summit) return `<footer class="dock"><button data-act="summit">登上塔顶</button></footer>`;
-        return `<footer class="dock"><button data-act="levels">选关</button><button data-act="next">下一关</button></footer>`;
-      }
+      if (this.overlay?.name === "settlement") return "";
       return `<footer class="dock"><button data-act="ask-leave">返回</button><button data-act="ask-restart">重开</button><button data-act="hint">提示</button><button data-act="pause">暂停</button></footer>`;
     }
     return "";
@@ -315,7 +311,6 @@ export class Game {
       ${this.toastText ? `<div class="toast"><p>${esc(this.toastText.text)}</p></div>` : ""}
       ${this.boardSvg(level, state)}
       ${this.overlay?.name === "hint" ? this.hintMarkup(level) : ""}
-      ${this.overlay?.name === "settlement" && this.settlement ? this.settlementMarkup() : ""}
     </div>`;
   }
 
@@ -446,7 +441,12 @@ export class Game {
 
   private settlementMarkup(): string {
     const item = this.settlement!;
-    return `<section class="sheet"><p class="stars">${"★".repeat(item.stars)}${"☆".repeat(3 - item.stars)}</p><p>${esc(item.reason)}</p><p>${item.gears === 0 ? "这次没有新的齿轮" : `齿轮 +${item.gears}`}</p>${item.bonus ? "<p>含首通 +1</p>" : ""}<p>${esc(item.fragment)}</p>${item.postcard ? `<p>明信片：${esc(item.postcard)}</p>` : ""}</section>`;
+    const level = levelById(this.screen.name === "puzzle" ? this.screen.levelId : "");
+    const stars = [1, 2, 3].map((n) => `<span class="${n <= item.stars ? "on" : "off"}">${n <= item.stars ? "★" : "☆"}</span>`).join("");
+    const actions = level?.is_summit
+      ? `<button class="solid" data-act="summit">登上塔顶</button>`
+      : `<div class="row"><button data-act="levels">选关</button><button class="solid" data-act="next">下一关</button></div>`;
+    return `<div class="backdrop"><section class="sheet result"><p class="stars" aria-label="${item.stars} 星">${stars}</p><p>${esc(item.reason)}</p><p>${item.gears === 0 ? "这次没有新的齿轮" : `齿轮 +${item.gears}`}</p>${item.bonus ? "<p>含首通 +1</p>" : ""}<p>${esc(item.fragment)}</p>${item.postcard ? `<p>明信片：${esc(item.postcard)}</p>` : ""}${actions}</section></div>`;
   }
 
   private collectionBody(tab: "cards" | "pano" | "ency" | "badge"): string {
@@ -504,6 +504,7 @@ export class Game {
   }
 
   private overlayMarkup(): string {
+    if (this.overlay?.name === "settlement" && this.settlement) return this.settlementMarkup();
     if (!this.overlay) return "";
     if (this.overlay.name === "pause") {
       const level = levelById(this.screen.name === "puzzle" ? this.screen.levelId : "");
