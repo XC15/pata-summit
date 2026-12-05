@@ -431,7 +431,7 @@ export class Game {
     const next = shown < 3 ? ((shown + 1) as 1 | 2 | 3) : null;
     const text = shown ? level.hints.find((hint) => hint.tier === shown) : null;
     const buy = next ? level.hints.find((hint) => hint.tier === next) : null;
-    const buttons = buy ? `<div class="row">${buy.tier === 1 ? `<button data-act="wait" id="wait-label">${esc(this.waitLabel(level.level_id))}</button>` : ""}<button data-act="ad" disabled>广告暂不可用</button><button data-act="gear">${buy.gear_cost} 齿轮</button></div>` : (shown < 3 ? "" : "");
+    const buttons = buy ? `<div class="row">${buy.tier === 1 ? `<button data-act="wait" id="wait-label">${esc(this.waitLabel(level.level_id))}</button>` : ""}<button data-act="ad" disabled>广告暂不可用</button><button class="solid" data-act="gear">${buy.gear_cost} 齿轮</button></div>` : (shown < 3 ? "" : "");
     const label = text?.highlight_label_zh ? `<p class="muted">${esc(text.highlight_label_zh)}</p>` : "";
     return `<section class="hint"><p>提示 ${Math.max(shown, next ?? shown)}/3</p>${text ? `<p>${esc(text.text_zh)}</p>${label}` : `<p class="muted">${next ? "这一级还没看。" : ""}</p>`}${next && shown > 0 ? "<p>看下一级</p>" : ""}${buttons}<p>齿轮 ${this.save.gears}</p></section>`;
   }
@@ -507,7 +507,7 @@ export class Game {
     if (!this.overlay) return "";
     if (this.overlay.name === "pause") {
       const level = levelById(this.screen.name === "puzzle" ? this.screen.levelId : "");
-      return `<div class="backdrop" data-act="resume"><section class="card" data-act="stop"><p>${esc(level?.objective_zh ?? "")}</p><p class="muted">音乐 ${this.save.settings.music ? "开" : "关"} · 音效 ${this.save.settings.sfx ? "开" : "关"}</p><div class="choices"><button data-act="resume">继续</button><button data-act="settings">设置</button></div></section></div>`;
+      return `<div class="backdrop" data-act="resume"><section class="card" data-act="stop"><p>${esc(level?.objective_zh ?? "")}</p><p class="muted">音乐 ${this.save.settings.music ? "开" : "关"} · 音效 ${this.save.settings.sfx ? "开" : "关"}</p><div class="choices"><button class="solid" data-act="resume">继续</button><button data-act="settings">设置</button></div></section></div>`;
     }
     if (this.overlay.name === "shop") {
       return `<div class="backdrop"><section class="sheet"><p>去广告</p><button disabled>原型中未接通商店</button><p>齿轮 20</p><button disabled>原型中未接通商店</button><p>齿轮 60</p><button disabled>原型中未接通商店</button><button data-act="close">关闭</button></section></div>`;
@@ -518,7 +518,7 @@ export class Game {
         : this.overlay.kind === "restart"
           ? ["重开本关？", "步数会清空。已看过的提示仍会计入星级，齿轮不退还。", "重开"]
           : ["打开陀螺仪？", "将跟随手机转动环视。感到不适请关闭。", "打开"];
-      return `<div class="backdrop"><section class="sheet"><h2>${copy[0]}</h2><p>${copy[1]}</p><div class="row"><button data-act="close">取消</button><button data-act="confirm" data-kind="${this.overlay.kind}">${copy[2]}</button></div></section></div>`;
+      return `<div class="backdrop"><section class="sheet"><h2>${copy[0]}</h2><p>${copy[1]}</p><div class="row"><button data-act="close">取消</button><button class="solid" data-act="confirm" data-kind="${this.overlay.kind}">${copy[2]}</button></div></section></div>`;
     }
     if (this.overlay.name === "hotspot") {
       const found = hotspots.find((item) => item.hotspot_id === (this.overlay as { id: string }).id);
@@ -529,7 +529,7 @@ export class Game {
       return `<div class="backdrop"><section class="sheet"><h2>热点</h2>${rows}<button data-act="close">关闭</button></section></div>`;
     }
     if (this.overlay.name === "postcard") {
-      return `<div class="backdrop"><section class="sheet"><canvas class="preview" id="postcard-preview"></canvas><div class="choices"><button data-act="frame" data-id="frame_brass">黄铜</button><button data-act="frame" data-id="frame_white">白卡</button></div><input id="caption" maxlength="24" placeholder="埃菲尔铁塔塔冠"><p class="muted">署名会留在画面上</p><div class="row"><button data-act="close">返回</button><button data-act="save-card">保存</button><button data-act="share-card">分享</button></div></section></div>`;
+      return `<div class="backdrop"><section class="sheet"><canvas class="preview" id="postcard-preview"></canvas><div class="choices"><button data-act="frame" data-id="frame_brass">黄铜</button><button data-act="frame" data-id="frame_white">白卡</button></div><input id="caption" maxlength="24" placeholder="埃菲尔铁塔塔冠"><p class="muted">署名会留在画面上</p><div class="row"><button data-act="close">返回</button><button class="solid" data-act="save-card">保存</button><button data-act="share-card">分享</button></div></section></div>`;
     }
     return "";
   }
