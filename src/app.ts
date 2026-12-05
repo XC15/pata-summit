@@ -16,7 +16,7 @@ import {
 } from "./logic";
 import { hotspotScreen } from "./pano-math";
 import { PanoView } from "./pano-view";
-import { scenery } from "./scenery";
+import { girderPoints, hexPoints, scenery } from "./scenery";
 import {
   claimHintWait,
   freshSave,
@@ -309,7 +309,7 @@ export class Game {
     const remain = level.step_limit == null ? null : level.step_limit - state.steps;
     const stage = currentStage(level, state) ?? level.stage_count;
     return `<div class="board-wrap">
-      <p><b>${esc(level.display_name_zh)}</b> · 步数 ${state.steps} · <span class="stars" aria-label="当前最多还能拿到 ${cap} 星">${[1, 2, 3].map((n) => `<span class="${n <= cap ? "on" : "off"}">★</span>`).join("")}</span>${cap < 3 ? ` 最多${cap}星` : ""}${remain != null && remain > 0 && remain <= 3 ? ` · 还可 ${remain} 步` : ""} · 第 ${stage}/${level.stage_count} 段</p>
+      <p class="hud"><b>${esc(level.display_name_zh)}</b><span>步数 ${state.steps}</span><span class="stars" aria-label="当前最多还能拿到 ${cap} 星">${[1, 2, 3].map((n) => `<span class="${n <= cap ? "on" : "off"}">★</span>`).join("")}</span>${cap < 3 ? `<span>最多${cap}星</span>` : ""}${remain != null && remain > 0 && remain <= 3 ? `<span>还可 ${remain} 步</span>` : ""}<span>第 ${stage}/${level.stage_count} 段</span></p>
       ${this.banner ? `<p class="banner">${esc(this.banner)}</p>` : ""}
       ${state.steps === 0 && level.intro_zh ? `<p class="intro">${esc(level.intro_zh)}</p>` : ""}
       ${this.toastText ? `<div class="toast"><p>${esc(this.toastText.text)}</p></div>` : ""}
@@ -335,13 +335,29 @@ export class Game {
       minR = Math.min(...nodes.map((node) => node.r));
       maxR = Math.max(...nodes.map((node) => node.r));
     }
-    const pad = 1.4;
-    const x = minC - pad;
-    const y = minR - pad;
-    const w = Math.max(1, maxC - minC) + pad * 2;
-    const h = Math.max(1, maxR - minR) + pad * 2;
+    const pad = 1.35;
+    let x = minC - pad;
+    let y = minR - pad;
+    let w = Math.max(1.2, maxC - minC) + pad * 2;
+    let h = Math.max(1.2, maxR - minR) + pad * 2;
+    const aspect = 1.62;
+    if (h < w * aspect) {
+      const next = w * aspect;
+      y -= (next - h) * 0.42;
+      h = next;
+    } else if (w < h / aspect) {
+      const next = h / aspect;
+      x -= (next - w) / 2;
+      w = next;
+    }
+    const play = {
+      x: minC - 0.62,
+      y: minR - 0.62,
+      w: Math.max(1, maxC - minC) + 1.24,
+      h: Math.max(1, maxR - minR) + 1.24,
+    };
     const parts = mechanisms.map((mechanism) => mechanism.template === "truss_rivet" ? this.trussSvg(mechanism.mechanism_id, mechanism.params as TrussParams, state, highlight) : this.circuitSvg(mechanism.mechanism_id, mechanism.params as CircuitParams, state, highlight)).join("");
-    return `<svg class="board${this.shake ? " shake" : ""}" viewBox="${x} ${y} ${w} ${h}" role="group" aria-label="机关">${scenery(level.level_id, stage, { x, y, w, h })}${parts}</svg>`;
+    return `<svg class="board${this.shake ? " shake" : ""}" viewBox="${x} ${y} ${w} ${h}" role="group" aria-label="机关">${scenery(level.level_id, stage, { x, y, w, h }, play)}${parts}</svg>`;
   }
 
   private trussSvg(id: string, params: TrussParams, state: PuzzleState, highlight: string): string {
@@ -355,7 +371,7 @@ export class Game {
       const hit = params.nodes.find((node) => Math.hypot(node.c - end.c, node.r - end.r) < 0.02);
       if (hit) openTargets.add(hit.id);
     }
-    const nodes = params.nodes.map((node) => `<rect class="plate" x="${node.c - 0.16}" y="${node.r - 0.16}" width="0.32" height="0.32" rx="0.03"></rect><circle class="socket${openTargets.has(node.id) ? " target" : ""}" cx="${node.c}" cy="${node.r}" r="0.09"></circle>`).join("");
+    const nodes = params.nodes.map((node) => `<polygon class="gusset" points="${hexPoints(node.c, node.r, 0.2)}"></polygon><circle class="socket${openTargets.has(node.id) ? " target" : ""}" cx="${node.c}" cy="${node.r}" r="0.07"></circle>`).join("");
     const beams = params.beams.map((beam) => {
       const pivot = params.nodes.find((node) => node.id === beam.pivot_node)!;
       const angle = runtime.beams[beam.id] ?? beam.initial_deg;
@@ -363,10 +379,10 @@ export class Game {
       const hi = highlight === beam.id ? " hi" : "";
       const set = angle === beam.correct_deg ? " set" : "";
       return `<g class="member${set}${hi}">
-        <line class="iron" data-beam-line="${beam.id}" x1="${pivot.c}" y1="${pivot.r}" x2="${end.c}" y2="${end.r}"></line>
-        <line class="iron-core" x1="${pivot.c}" y1="${pivot.r}" x2="${end.c}" y2="${end.r}"></line>
-        <circle class="handle" data-handle="${beam.id}" data-mech="${id}" data-step="${beam.step_deg}" data-correct="${beam.correct_deg}" data-px="${pivot.c}" data-py="${pivot.r}" cx="${end.c}" cy="${end.r}" r="0.3" role="button" aria-label="钢梁 ${beam.id}，当前 ${angle} 度"></circle>
-        <circle class="bolt" cx="${end.c}" cy="${end.r}" r="0.09"></circle>
+        <polygon class="girder" data-girder="${beam.id}" points="${girderPoints(pivot.c, pivot.r, end.c, end.r)}"></polygon>
+        <line class="iron-core" data-beam-line="${beam.id}" x1="${pivot.c}" y1="${pivot.r}" x2="${end.c}" y2="${end.r}"></line>
+        <circle class="hit" data-handle="${beam.id}" data-mech="${id}" data-step="${beam.step_deg}" data-correct="${beam.correct_deg}" data-px="${pivot.c}" data-py="${pivot.r}" cx="${end.c}" cy="${end.r}" r="0.34" role="button" aria-label="钢梁 ${beam.id}，当前 ${angle} 度"></circle>
+        <polygon class="cap" data-cap="${beam.id}" points="${hexPoints(end.c, end.r)}"></polygon>
       </g>`;
     }).join("");
     const rivets = params.nodes.filter((node) => node.rivet_turns > 0).map((node) => {
@@ -374,10 +390,10 @@ export class Game {
       const done = got >= node.rivet_turns;
       const ready = params.beams.every((beam) => runtime.beams[beam.id] === beam.correct_deg);
       const label = params.beams.length === 0 ? "主铆钉" : node.rivet_turns > 1 ? `${got}/${node.rivet_turns}` : "";
-      return `<circle class="rivet-plate" cx="${node.c}" cy="${node.r}" r="0.36"></circle>
-        <circle class="rivet${ready ? " ready" : ""}${done ? " done" : ""}${highlight === node.id ? " hi" : ""}" data-rivet="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.26" role="button" aria-label="${label || "铆钉"} ${node.id}"></circle>
-        <circle class="rivet-dot" cx="${node.c}" cy="${node.r}" r="0.06"></circle>
-        ${label ? `<text x="${node.c}" y="${node.r + 0.55}">${label}</text>` : ""}`;
+      return `<polygon class="rivet-plate" points="${hexPoints(node.c, node.r, 0.34)}"></polygon>
+        <circle class="rivet${ready ? " ready" : ""}${done ? " done" : ""}${highlight === node.id ? " hi" : ""}" data-rivet="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.22" role="button" aria-label="${label || "铆钉"} ${node.id}"></circle>
+        <line class="slot" x1="${node.c - 0.09}" y1="${node.r}" x2="${node.c + 0.09}" y2="${node.r}"></line>
+        ${label ? `<text x="${node.c}" y="${node.r + 0.52}">${label}</text>` : ""}`;
     }).join("");
     return nodes + beams + rivets;
   }
@@ -394,9 +410,11 @@ export class Game {
     }).join("");
     const nodes = params.nodes.map((node) => {
       const lit = node.kind === "lamp" && params.solution_edges.slice(0, node.order ?? 0).every(([a, b]) => runtime.edges.includes(edgeKey(a, b)));
-      const glow = lit ? `<circle class="glow" cx="${node.c}" cy="${node.r}" r="0.55"></circle>` : "";
-      const filament = node.kind === "lamp" ? `<path class="filament" d="M${node.c - 0.1} ${node.r + 0.04} L${node.c} ${node.r - 0.08} L${node.c + 0.1} ${node.r + 0.04}"></path>` : "";
-      return `<g class="lamp-node${lit ? " lit" : ""}">${glow}<circle class="port ${node.kind}${lit ? " lit" : ""}${highlight === node.id ? " hi" : ""}" data-port="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.34" role="button" aria-label="${esc(node.label_zh)}"></circle>${filament}<text x="${node.c}" y="${node.r + 0.62}">${esc(node.label_zh)}</text></g>`;
+      const glow = lit ? `<circle class="glow" cx="${node.c}" cy="${node.r - 0.05}" r="0.62"></circle>` : "";
+      const glass = node.kind === "lamp"
+        ? `<path class="bulb" d="M${node.c - 0.16} ${node.r + 0.05} Q${node.c - 0.2} ${node.r - 0.28} ${node.c} ${node.r - 0.36} Q${node.c + 0.2} ${node.r - 0.28} ${node.c + 0.16} ${node.r + 0.05} Z"></path><rect class="collar" x="${node.c - 0.12}" y="${node.r + 0.04}" width="0.24" height="0.1" rx="0.02"></rect>`
+        : `<polygon class="source-cap" points="${hexPoints(node.c, node.r, 0.28)}"></polygon>`;
+      return `<g class="lamp-node${lit ? " lit" : ""}">${glow}${glass}<circle class="port ${node.kind}${lit ? " lit" : ""}${highlight === node.id ? " hi" : ""}" data-port="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.3" role="button" aria-label="${esc(node.label_zh)}"></circle><text x="${node.c}" y="${node.r + 0.58}">${esc(node.label_zh)}</text></g>`;
     }).join("");
     return `<line id="ghost" class="cable" x1="0" y1="0" x2="0" y2="0" visibility="hidden"></line>${cables}${nodes}`;
   }
@@ -748,6 +766,8 @@ export class Game {
         const line = svg.querySelector(`[data-beam-line="${handle.dataset.handle}"]`);
         line?.setAttribute("x2", String(end.c));
         line?.setAttribute("y2", String(end.r));
+        svg.querySelector(`[data-girder="${handle.dataset.handle}"]`)?.setAttribute("points", girderPoints(Number(handle.dataset.px), Number(handle.dataset.py), end.c, end.r));
+        svg.querySelector(`[data-cap="${handle.dataset.handle}"]`)?.setAttribute("points", hexPoints(end.c, end.r));
         handle.setAttribute("cx", String(end.c));
         handle.setAttribute("cy", String(end.r));
       } else if (drag.port) {

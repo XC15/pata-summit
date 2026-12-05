@@ -24,10 +24,8 @@ button, input { font: inherit; }
   position: relative;
   overflow: hidden;
   background:
-    linear-gradient(rgba(215, 164, 65, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(215, 164, 65, 0.045) 1px, transparent 1px),
-    #141820;
-  background-size: 22px 22px, 22px 22px, auto;
+    radial-gradient(ellipse at 50% -20%, #2c3a4c 0%, transparent 58%),
+    #12161c;
   box-shadow: 0 0 0 1px rgba(215, 164, 65, 0.28);
 }
 
@@ -48,6 +46,13 @@ button, input { font: inherit; }
   min-height: 0;
   overflow: auto;
   padding: 4px 12px 8px;
+}
+
+.content:has(.board-wrap) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .primary, .dock button, .tower-card, .level-row, .text-row, .pin-row button {
@@ -110,68 +115,92 @@ button, input { font: inherit; }
 
 .board-wrap {
   height: 100%;
-  min-height: 280px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin: 0;
+  padding: 10px 14px 6px;
+  font-size: 14px;
+}
+
+.hud b { margin-right: auto; font-size: 16px; }
+
+.board-wrap .intro,
+.board-wrap .toast,
+.board-wrap .banner,
+.board-wrap .hint,
+.board-wrap .sheet { margin-left: 12px; margin-right: 12px; }
+
 .board {
   width: 100%;
   flex: 1;
+  min-height: 0;
   touch-action: none;
   background: #10141c;
 }
 
-.scenery { pointer-events: none; }
-.leg, .arch, .spire { fill: none; stroke: #c5cdd6; stroke-width: 0.045; opacity: 0.72; }
-.chord, .gate { fill: none; stroke: #8d97a3; stroke-width: 0.03; opacity: 0.55; }
-.stud { fill: #d7a441; opacity: 0.7; }
-.river { fill: none; stroke: #8eabbf; stroke-width: 0.05; opacity: 0.85; }
-.river.far { opacity: 0.4; }
-.decoy { fill: none; stroke: #9aa6b4; stroke-width: 0.035; opacity: 0.28; }
-.bench { fill: #4a3b2e; }
-.hook { fill: none; stroke: #b7aa96; stroke-width: 0.03; }
+.scenery, .girder, .cap, .gusset, .rivet-plate, .slot, .bulb, .collar, .source-cap, .glow { pointer-events: none; }
+.skyline { fill: #0d1218; }
+.window { fill: #e7c56a; opacity: 0.85; }
+.water { fill: #163246; }
+.ripple { fill: none; stroke: #9ec0d4; stroke-width: 0.025; opacity: 0.55; }
+.quay { fill: #3a342c; }
+.deck { fill: #2a3138; stroke: #d7a441; stroke-width: 0.025; }
+.railing, .post { fill: none; stroke: #e7d7b0; stroke-width: 0.03; }
+.tower-fill { fill: #1a222c; opacity: 0.55; }
+.lattice { fill: none; stroke: #d5dde6; stroke-width: 0.04; stroke-linecap: round; opacity: 0.8; }
+.stud, .star, .beacon { fill: #f3ecdf; }
+.decoy { fill: none; stroke: #d7a441; stroke-width: 0.045; opacity: 0.28; }
+.timber { fill: none; stroke: #4a382c; stroke-width: 0.035; opacity: 0.55; }
+.worklight { fill: #e7c27a; opacity: 0.12; }
+.bench { fill: #5a4636; }
+.hook { fill: none; stroke: #e7d7b0; stroke-width: 0.03; }
 .spare { fill: #d7a441; }
-.pole { fill: none; stroke: #cbb89a; stroke-width: 0.04; }
-.plank { fill: none; stroke: #8a6a42; stroke-width: 0.07; opacity: 0.8; }
-.rope { fill: none; stroke: #e7d7b0; stroke-width: 0.02; stroke-dasharray: 0.08 0.06; opacity: 0.7; }
-.wire { fill: none; stroke: #e7d7b0; stroke-width: 0.02; opacity: 0.7; }
-.festoon { fill: #6a6258; }
-.band { fill: #d7a441; opacity: 0.28; }
-.beacon, .star { fill: #f3ecdf; }
+.pole { fill: none; stroke: #d9c4a2; stroke-width: 0.055; }
+.plank { fill: none; stroke: #8a6a42; stroke-width: 0.09; stroke-linecap: round; opacity: 0.9; }
+.rope, .wire { fill: none; stroke: #e7d7b0; stroke-width: 0.02; opacity: 0.75; }
+.festoon { fill: #f3ecdf; stroke: #d7a441; stroke-width: 0.02; }
+.band { fill: #d7a441; opacity: 0.35; }
+.plaque { fill: rgba(16, 20, 28, 0.72); stroke: rgba(215, 164, 65, 0.45); stroke-width: 0.02; }
 .board text.place {
-  fill: #e7d7b0;
-  font-size: 0.18px;
+  fill: #f3ecdf;
+  font-size: 0.16px;
   text-anchor: start;
-  stroke: #10141c;
-  stroke-width: 0.06;
-  paint-order: stroke fill;
 }
 
-.plate { fill: #2c3440; stroke: #8d97a3; stroke-width: 0.02; }
-.iron { stroke: #d5dde6; stroke-width: 0.16; stroke-linecap: round; }
-.iron-core { stroke: #6d7c8c; stroke-width: 0.04; stroke-linecap: round; pointer-events: none; }
-.member.set .iron { stroke: #e6c36a; }
-.member.set .iron-core { stroke: #1c1915; }
-.handle { fill: #c9a15a; stroke: #1c1915; stroke-width: 0.035; }
-.bolt, .rivet-dot, .rivet-plate { pointer-events: none; }
-.bolt { fill: #1c1915; }
-.rivet { fill: #1c1915; stroke: #d7a441; stroke-width: 0.05; }
+.gusset { fill: #3c4654; stroke: #9aa6b4; stroke-width: 0.025; }
+.girder { fill: #d5dde6; stroke: #1c1915; stroke-width: 0.02; }
+.member.set .girder { fill: #e6c36a; }
+.iron-core { stroke: rgba(28, 25, 21, 0.35); stroke-width: 0.035; stroke-linecap: round; pointer-events: none; }
+.hit { fill: none; pointer-events: all; }
+.cap { fill: #c9a15a; stroke: #1c1915; stroke-width: 0.03; }
+.member.set .cap { fill: #f0d48a; }
+.rivet-plate { fill: #2c3440; stroke: #d7a441; stroke-width: 0.03; }
+.rivet { fill: #1c1915; stroke: #d7a441; stroke-width: 0.045; pointer-events: all; }
 .rivet.ready { fill: #d7a441; }
 .rivet.done { fill: #8a6a32; }
-.rivet-plate { fill: none; stroke: #8d97a3; stroke-width: 0.03; }
-.rivet-dot { fill: #f3ecdf; }
-.socket { fill: #10141c; stroke: #8d97a3; stroke-width: 0.03; }
-.socket.target { stroke: #d7a441; stroke-width: 0.045; }
-.port { fill: #1c212b; stroke: #f3ecdf; stroke-width: 0.05; }
-.port.source { stroke: #d7a441; }
-.port.lit { fill: #e39a62; }
-.glow, .filament { pointer-events: none; }
-.glow { fill: #e39a62; opacity: 0.35; }
-.filament { fill: none; stroke: #f3ecdf; stroke-width: 0.03; }
-.cable { stroke: #e7d7b0; stroke-width: 0.07; }
-.board text { fill: #f3ecdf; font-size: 0.22px; text-anchor: middle; }
-.hi, .member.hi .iron, .member.hi .handle { stroke: #fff4cc !important; filter: drop-shadow(0 0 4px #d7a441); }
+.slot { stroke: #f3ecdf; stroke-width: 0.035; stroke-linecap: round; }
+.rivet.ready .slot, .rivet.ready + .slot { stroke: #1c1915; }
+.socket { fill: #10141c; stroke: #8d97a3; stroke-width: 0.025; }
+.socket.target { fill: #d7a441; stroke: #f3ecdf; }
+.port { fill: rgba(243, 236, 223, 0.08); stroke: #f3ecdf; stroke-width: 0.04; pointer-events: all; }
+.port.source { fill: transparent; stroke: #d7a441; }
+.port.lit { fill: rgba(240, 194, 122, 0.2); stroke: #f0d48a; }
+.bulb { fill: #f3ecdf; opacity: 0.28; }
+.lamp-node.lit .bulb { fill: #f6d48a; opacity: 0.95; }
+.collar { fill: #d7a441; }
+.source-cap { fill: #1c212b; stroke: #d7a441; stroke-width: 0.04; }
+.glow { fill: #f0c27a; opacity: 0.28; }
+.cable { stroke: #e7d7b0; stroke-width: 0.08; stroke-linecap: round; }
+.board text { fill: #f3ecdf; font-size: 0.2px; text-anchor: middle; }
+.member.hi .girder, .member.hi .cap, .rivet.hi, .port.hi { stroke: #fff4cc; filter: drop-shadow(0 0 3px #d7a441); }
 
 .banner, .intro, .toast p {
   margin: 0 0 8px;
