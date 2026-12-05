@@ -1,32 +1,12 @@
 import type {
   ActionResult,
-  CircuitParams,
+  AssemblyParams,
   Level,
+  MazeParams,
   Mechanism,
   PuzzleState,
-  TrussParams,
+  ViewpointParams,
 } from "./types";
-
-export function edgeKey(a: string, b: string): string {
-  return a < b ? `${a}|${b}` : `${b}|${a}`;
-}
-
-export function snapDeg(deg: number, step: number): number {
-  const circle = ((deg % 360) + 360) % 360;
-  const snapped = Math.round(circle / step) * step;
-  return snapped % 360;
-}
-
-export function beamEnd(c: number, r: number, deg: number, length: number): { c: number; r: number } {
-  const rad = (deg * Math.PI) / 180;
-  return { c: c + Math.cos(rad) * length, r: r - Math.sin(rad) * length };
-}
-
-export function pointerDeg(pivotX: number, pivotY: number, x: number, y: number): number {
-  const rad = Math.atan2(-(y - pivotY), x - pivotX);
-  const deg = (rad * 180) / Math.PI;
-  return deg < 0 ? deg + 360 : deg;
-}
 
 export function limit2Steps(par: number): number {
   return Math.floor((par * 150 + 99) / 100);
@@ -65,35 +45,32 @@ export function settlementReason(input: {
 export function createPuzzle(level: Level): PuzzleState {
   const mechs: PuzzleState["mechs"] = {};
   for (const mechanism of level.mechanisms) {
-    const beams: Record<string, number> = {};
-    const rivets: Record<string, number> = {};
-    if (mechanism.template === "truss_rivet") {
-      const params = mechanism.params as TrussParams;
-      for (const beam of params.beams) beams[beam.id] = beam.initial_deg;
-      for (const node of params.nodes) {
-        if (node.rivet_turns > 0) rivets[node.id] = 0;
+    const rot: Record<string, number> = {};
+    const slot: Record<string, number | null> = {};
+    const depth: Record<string, number> = {};
+    let cell = 0;
+    if (mechanism.template === "assembly") {
+      for (const tile of (mechanism.params as AssemblyParams).tiles) {
+        rot[tile.id] = tile.initial_rot;
+        slot[tile.id] = null;
       }
+    } else if (mechanism.template === "maze") {
+      cell = (mechanism.params as MazeParams).start;
+    } else {
+      for (const piece of (mechanism.params as ViewpointParams).pieces) depth[piece.id] = piece.initial_depth;
     }
-    mechs[mechanism.mechanism_id] = { beams, rivets, edges: [] };
+    mechs[mechanism.mechanism_id] = { rot, slot, cell, depth, view: "front" };
   }
   return { mechs, steps: 0, challengeBroken: false, announcedBreak: false };
 }
 
 export function mechanismSolved(mechanism: Mechanism, state: PuzzleState): boolean {
   const runtime = state.mechs[mechanism.mechanism_id];
-  if (mechanism.template === "truss_rivet") {
-    const params = mechanism.params as TrussParams;
-    for (const beam of params.beams) {
-      if (runtime.beams[beam.id] !== beam.correct_deg) return false;
-    }
-    for (const node of params.nodes) {
-      if ((runtime.rivets[node.id] ?? 0) < node.rivet_turns) return false;
-    }
-    return true;
+  if (mechanism.template === "assembly") {
+    return (mechanism.params as AssemblyParams).tiles.every((tile) => runtime.slot[tile.id] === tile.slot);
   }
-  const params = mechanism.params as CircuitParams;
-  const have = new Set(runtime.edges);
-  return params.solution_edges.every(([a, b]) => have.has(edgeKey(a, b)));
+  if (mechanism.template === "maze") return runtime.cell === (mechanism.params as MazeParams).goal;
+  return (mechanism.params as ViewpointParams).pieces.every((piece) => runtime.depth[piece.id] === piece.depth);
 }
 
 export function stageSolved(level: Level, state: PuzzleState, stage: number): boolean {
@@ -119,14 +96,29 @@ function resetStage(level: Level, state: PuzzleState, stage: number): void {
   for (const mechanism of level.mechanisms) {
     if (mechanism.stage !== stage) continue;
     const runtime = state.mechs[mechanism.mechanism_id];
-    runtime.edges = [];
-    if (mechanism.template !== "truss_rivet") continue;
-    const params = mechanism.params as TrussParams;
-    for (const beam of params.beams) runtime.beams[beam.id] = beam.initial_deg;
-    for (const node of params.nodes) {
-      if (node.rivet_turns > 0) runtime.rivets[node.id] = 0;
+    if (mechanism.template === "assembly") {
+      for (const tile of (mechanism.params as AssemblyParams).tiles) {
+        runtime.rot[tile.id] = tile.initial_rot;
+        runtime.slot[tile.id] = null;
+      }
+    } else if (mechanism.template === "maze") {
+      runtime.cell = (mechanism.params as MazeParams).start;
+    } else {
+      runtime.view = "front";
+      for (const piece of (mechanism.params as ViewpointParams).pieces) runtime.depth[piece.id] = piece.initial_depth;
     }
   }
+}
+
+export function mazeNeighbors(params: MazeParams, index: number): number[] {
+  const col = index % params.cols;
+  const row = Math.floor(index / params.cols);
+  const found: number[] = [];
+  if (col > 0) found.push(index - 1);
+  if (col < params.cols - 1) found.push(index + 1);
+  if (row > 0) found.push(index - params.cols);
+  if (row < params.rows - 1) found.push(index + params.cols);
+  return found.filter((cell) => !params.walls.includes(cell));
 }
 
 function afterStep(level: Level, state: PuzzleState, stage: number): string | null {
@@ -160,60 +152,85 @@ function gate(level: Level, state: PuzzleState, mechanism: Mechanism): ActionRes
   return null;
 }
 
-export function releaseBeam(level: Level, state: PuzzleState, mechanismId: string, beamId: string, rawDeg: number): ActionResult {
+export function rotateTile(level: Level, state: PuzzleState, mechanismId: string, tileId: string): ActionResult {
   const mechanism = level.mechanisms.find((item) => item.mechanism_id === mechanismId);
-  if (!mechanism || mechanism.template !== "truss_rivet") return none();
+  if (!mechanism || mechanism.template !== "assembly") return none();
   const blocked = gate(level, state, mechanism);
   if (blocked) return blocked;
-  const params = mechanism.params as TrussParams;
-  const beam = params.beams.find((item) => item.id === beamId);
-  if (!beam) return none();
+  const params = mechanism.params as AssemblyParams;
+  const tile = params.tiles.find((item) => item.id === tileId);
   const runtime = state.mechs[mechanismId];
-  const snapped = snapDeg(rawDeg, beam.step_deg);
-  if (snapped === runtime.beams[beamId]) return none();
+  if (!tile || runtime.slot[tileId] != null) return none();
+  runtime.rot[tileId] = ((runtime.rot[tileId] ?? 0) + 90) % 360;
   state.steps += 1;
-  if (snapped === beam.correct_deg) {
-    runtime.beams[beamId] = snapped;
+  return finish(level, state, mechanism.stage, false, null);
+}
+
+export function placeTile(level: Level, state: PuzzleState, mechanismId: string, tileId: string, slot: number): ActionResult {
+  const mechanism = level.mechanisms.find((item) => item.mechanism_id === mechanismId);
+  if (!mechanism || mechanism.template !== "assembly") return none();
+  const blocked = gate(level, state, mechanism);
+  if (blocked) return blocked;
+  const params = mechanism.params as AssemblyParams;
+  const tile = params.tiles.find((item) => item.id === tileId);
+  const runtime = state.mechs[mechanismId];
+  if (!tile || runtime.slot[tileId] != null) return none();
+  if (slot < 0 || slot >= params.cols * params.rows) return none();
+  state.steps += 1;
+  const occupied = params.tiles.some((item) => runtime.slot[item.id] === slot);
+  if (occupied) return finish(level, state, mechanism.stage, true, "这个格子已经有一块");
+  if (slot === tile.slot && (runtime.rot[tileId] ?? 0) === tile.rot) {
+    runtime.slot[tileId] = slot;
     return finish(level, state, mechanism.stage, false, null);
   }
-  return finish(level, state, mechanism.stage, true, "这段机关复位了");
+  return finish(level, state, mechanism.stage, true, "这块对不上");
 }
 
-export function tapRivet(level: Level, state: PuzzleState, mechanismId: string, nodeId: string): ActionResult {
+export function moveMaze(level: Level, state: PuzzleState, mechanismId: string, to: number): ActionResult {
   const mechanism = level.mechanisms.find((item) => item.mechanism_id === mechanismId);
-  if (!mechanism || mechanism.template !== "truss_rivet") return none();
+  if (!mechanism || mechanism.template !== "maze") return none();
   const blocked = gate(level, state, mechanism);
   if (blocked) return blocked;
-  const params = mechanism.params as TrussParams;
-  const node = params.nodes.find((item) => item.id === nodeId);
-  if (!node || node.rivet_turns <= 0) return none();
+  const params = mechanism.params as MazeParams;
   const runtime = state.mechs[mechanismId];
-  if ((runtime.rivets[nodeId] ?? 0) >= node.rivet_turns) return none();
-  const beamsReady = params.beams.every((beam) => runtime.beams[beam.id] === beam.correct_deg);
+  if (runtime.cell === params.goal) return none();
+  if (!mazeNeighbors(params, runtime.cell).includes(to)) return none();
   state.steps += 1;
-  if (!beamsReady) return finish(level, state, mechanism.stage, true, "这段机关复位了");
-  runtime.rivets[nodeId] = (runtime.rivets[nodeId] ?? 0) + 1;
-  return finish(level, state, mechanism.stage, false, null);
-}
-
-export function connectCable(level: Level, state: PuzzleState, mechanismId: string, a: string, b: string): ActionResult {
-  const mechanism = level.mechanisms.find((item) => item.mechanism_id === mechanismId);
-  if (!mechanism || mechanism.template !== "circuit") return none();
-  const blocked = gate(level, state, mechanism);
-  if (blocked) return blocked;
-  if (a === b) return none();
-  const params = mechanism.params as CircuitParams;
-  const key = edgeKey(a, b);
-  const runtime = state.mechs[mechanismId];
-  if (runtime.edges.includes(key)) return none();
-  const known = params.solution_edges.some(([left, right]) => edgeKey(left, right) === key);
-  let acceptable = known;
-  if (params.order_mode === "prefix") {
-    const next = params.solution_edges.find(([left, right]) => !runtime.edges.includes(edgeKey(left, right)));
-    acceptable = next != null && edgeKey(next[0], next[1]) === key;
+  if (params.traps.includes(to)) {
+    runtime.cell = params.start;
+    return finish(level, state, mechanism.stage, true, "这块板是空的，回到入口");
   }
-  state.steps += 1;
-  if (!acceptable) return finish(level, state, mechanism.stage, true, "这段机关复位了");
-  runtime.edges.push(key);
+  runtime.cell = to;
   return finish(level, state, mechanism.stage, false, null);
+}
+
+export function toggleView(level: Level, state: PuzzleState, mechanismId: string): ActionResult {
+  const mechanism = level.mechanisms.find((item) => item.mechanism_id === mechanismId);
+  if (!mechanism || mechanism.template !== "viewpoint") return none();
+  const blocked = gate(level, state, mechanism);
+  if (blocked) return blocked;
+  const runtime = state.mechs[mechanismId];
+  runtime.view = runtime.view === "front" ? "side" : "front";
+  return none();
+}
+
+export function setDepth(level: Level, state: PuzzleState, mechanismId: string, pieceId: string, depth: number): ActionResult {
+  const mechanism = level.mechanisms.find((item) => item.mechanism_id === mechanismId);
+  if (!mechanism || mechanism.template !== "viewpoint") return none();
+  const blocked = gate(level, state, mechanism);
+  if (blocked) return blocked;
+  const params = mechanism.params as ViewpointParams;
+  const piece = params.pieces.find((item) => item.id === pieceId);
+  const runtime = state.mechs[mechanismId];
+  if (!piece || (depth !== 0 && depth !== 1)) return none();
+  if (runtime.view !== "side") {
+    return { counted: false, sprung: false, toast: "先换到侧面再拨", stageCleared: false, levelCleared: false };
+  }
+  if (runtime.depth[pieceId] === depth) return none();
+  state.steps += 1;
+  if (depth === piece.depth) {
+    runtime.depth[pieceId] = depth;
+    return finish(level, state, mechanism.stage, false, null);
+  }
+  return finish(level, state, mechanism.stage, true, "这层不是它的位置");
 }

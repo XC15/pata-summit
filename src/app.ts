@@ -1,22 +1,20 @@
 import { AudioBus } from "./audio";
 import { encyclopedia, hotspots, levelById, levels, panoramaMeta, postcards, rewardFor, towers } from "./catalog";
 import {
-  beamEnd,
-  connectCable,
   createPuzzle,
   currentStage,
-  edgeKey,
   isLevelClear,
-  pointerDeg,
-  releaseBeam,
-  snapDeg,
+  moveMaze,
+  placeTile,
+  rotateTile,
+  setDepth,
   settlementReason,
   starCap,
-  tapRivet,
+  toggleView,
 } from "./logic";
 import { hotspotScreen } from "./pano-math";
 import { PanoView } from "./pano-view";
-import { girderPoints, hexPoints, scenery } from "./scenery";
+import { scenery } from "./scenery";
 import {
   claimHintWait,
   freshSave,
@@ -28,7 +26,7 @@ import {
   startHintWait,
   writeSave,
 } from "./save";
-import type { CircuitParams, Level, PuzzleState, Save, TrussParams } from "./types";
+import type { AssemblyParams, Level, MazeParams, Mechanism, PuzzleState, Save, TileMotif, ViewpointParams } from "./types";
 
 type Screen =
   | { name: "map" }
@@ -318,23 +316,20 @@ export class Game {
     const stage = currentStage(level, state) ?? level.stage_count;
     const mechanisms = level.mechanisms.filter((item) => item.stage === stage);
     const highlight = this.highlightId(level);
-    const nodes: { c: number; r: number }[] = [];
-    for (const mechanism of mechanisms) {
-      if (mechanism.template === "truss_rivet") nodes.push(...(mechanism.params as TrussParams).nodes);
-      else nodes.push(...(mechanism.params as CircuitParams).nodes);
-    }
-    let minC = 0, minR = 0, maxC = 1, maxR = 1;
-    if (nodes.length) {
-      minC = Math.min(...nodes.map((node) => node.c));
-      maxC = Math.max(...nodes.map((node) => node.c));
-      minR = Math.min(...nodes.map((node) => node.r));
-      maxR = Math.max(...nodes.map((node) => node.r));
-    }
-    const pad = 1.35;
-    let x = minC - pad;
-    let y = minR - pad;
-    let w = Math.max(1.2, maxC - minC) + pad * 2;
-    let h = Math.max(1.2, maxR - minR) + pad * 2;
+    const span = mechanisms.reduce((box, mechanism) => {
+      const next = mechanismSpan(mechanism);
+      return {
+        minC: Math.min(box.minC, next.minC),
+        minR: Math.min(box.minR, next.minR),
+        maxC: Math.max(box.maxC, next.maxC),
+        maxR: Math.max(box.maxR, next.maxR),
+      };
+    }, { minC: 0, minR: 0, maxC: 1, maxR: 1 });
+    const pad = 1.15;
+    let x = span.minC - pad;
+    let y = span.minR - pad;
+    let w = Math.max(1.4, span.maxC - span.minC) + pad * 2;
+    let h = Math.max(1.4, span.maxR - span.minR) + pad * 2;
     const aspect = 1.62;
     if (h < w * aspect) {
       const next = w * aspect;
@@ -346,72 +341,78 @@ export class Game {
       w = next;
     }
     const play = {
-      x: minC - 0.62,
-      y: minR - 0.62,
-      w: Math.max(1, maxC - minC) + 1.24,
-      h: Math.max(1, maxR - minR) + 1.24,
+      x: span.minC - 0.45,
+      y: span.minR - 0.45,
+      w: Math.max(1, span.maxC - span.minC) + 0.9,
+      h: Math.max(1, span.maxR - span.minR) + 0.9,
     };
-    const parts = mechanisms.map((mechanism) => mechanism.template === "truss_rivet" ? this.trussSvg(mechanism.mechanism_id, mechanism.params as TrussParams, state, highlight) : this.circuitSvg(mechanism.mechanism_id, mechanism.params as CircuitParams, state, highlight)).join("");
+    const parts = mechanisms.map((mechanism) => this.mechanismSvg(mechanism, state, highlight)).join("");
     return `<svg class="board${this.shake ? " shake" : ""}" viewBox="${x} ${y} ${w} ${h}" role="group" aria-label="机关">${scenery(level.level_id, stage, { x, y, w, h }, play)}${parts}</svg>`;
   }
 
-  private trussSvg(id: string, params: TrussParams, state: PuzzleState, highlight: string): string {
-    const runtime = state.mechs[id];
-    const openTargets = new Set<string>();
-    for (const beam of params.beams) {
-      if ((runtime.beams[beam.id] ?? beam.initial_deg) === beam.correct_deg) continue;
-      const pivot = params.nodes.find((node) => node.id === beam.pivot_node);
-      if (!pivot) continue;
-      const end = beamEnd(pivot.c, pivot.r, beam.correct_deg, beam.length);
-      const hit = params.nodes.find((node) => Math.hypot(node.c - end.c, node.r - end.r) < 0.02);
-      if (hit) openTargets.add(hit.id);
-    }
-    const nodes = params.nodes.map((node) => `<polygon class="gusset" points="${hexPoints(node.c, node.r, 0.2)}"></polygon><circle class="socket${openTargets.has(node.id) ? " target" : ""}" cx="${node.c}" cy="${node.r}" r="0.07"></circle>`).join("");
-    const beams = params.beams.map((beam) => {
-      const pivot = params.nodes.find((node) => node.id === beam.pivot_node)!;
-      const angle = runtime.beams[beam.id] ?? beam.initial_deg;
-      const end = beamEnd(pivot.c, pivot.r, angle, beam.length);
-      const hi = highlight === beam.id ? " hi" : "";
-      const set = angle === beam.correct_deg ? " set" : "";
-      return `<g class="member${set}${hi}">
-        <polygon class="girder" data-girder="${beam.id}" points="${girderPoints(pivot.c, pivot.r, end.c, end.r)}"></polygon>
-        <line class="iron-core" data-beam-line="${beam.id}" x1="${pivot.c}" y1="${pivot.r}" x2="${end.c}" y2="${end.r}"></line>
-        <circle class="hit" data-handle="${beam.id}" data-mech="${id}" data-step="${beam.step_deg}" data-correct="${beam.correct_deg}" data-px="${pivot.c}" data-py="${pivot.r}" cx="${end.c}" cy="${end.r}" r="0.34" role="button" aria-label="钢梁 ${beam.id}，当前 ${angle} 度"></circle>
-        <polygon class="cap" data-cap="${beam.id}" points="${hexPoints(end.c, end.r)}"></polygon>
-      </g>`;
-    }).join("");
-    const rivets = params.nodes.filter((node) => node.rivet_turns > 0).map((node) => {
-      const got = runtime.rivets[node.id] ?? 0;
-      const done = got >= node.rivet_turns;
-      const ready = params.beams.every((beam) => runtime.beams[beam.id] === beam.correct_deg);
-      const label = params.beams.length === 0 ? "主铆钉" : node.rivet_turns > 1 ? `${got}/${node.rivet_turns}` : "";
-      return `<polygon class="rivet-plate" points="${hexPoints(node.c, node.r, 0.34)}"></polygon>
-        <circle class="rivet${ready ? " ready" : ""}${done ? " done" : ""}${highlight === node.id ? " hi" : ""}" data-rivet="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.22" role="button" aria-label="${label || "铆钉"} ${node.id}"></circle>
-        <line class="slot" x1="${node.c - 0.09}" y1="${node.r}" x2="${node.c + 0.09}" y2="${node.r}"></line>
-        ${label ? `<text x="${node.c}" y="${node.r + 0.52}">${label}</text>` : ""}`;
-    }).join("");
-    return nodes + beams + rivets;
+  private mechanismSvg(mechanism: Mechanism, state: PuzzleState, highlight: string): string {
+    if (mechanism.template === "assembly") return this.assemblySvg(mechanism.mechanism_id, mechanism.params as AssemblyParams, state, highlight);
+    if (mechanism.template === "maze") return this.mazeSvg(mechanism.mechanism_id, mechanism.params as MazeParams, state);
+    return this.viewSvg(mechanism.mechanism_id, mechanism.params as ViewpointParams, state, highlight);
   }
 
-  private circuitSvg(id: string, params: CircuitParams, state: PuzzleState, highlight: string): string {
+  private assemblySvg(id: string, params: AssemblyParams, state: PuzzleState, highlight: string): string {
     const runtime = state.mechs[id];
-    const byId = new Map(params.nodes.map((node) => [node.id, node]));
-    const cables = runtime.edges.map((key) => {
-      const [a, b] = key.split("|");
-      const left = byId.get(a);
-      const right = byId.get(b);
-      if (!left || !right) return "";
-      return `<line class="cable" x1="${left.c}" y1="${left.r}" x2="${right.c}" y2="${right.r}"></line>`;
+    const wells = Array.from({ length: params.cols * params.rows }, (_, index) => {
+      const col = index % params.cols;
+      const row = Math.floor(index / params.cols);
+      const tile = params.tiles.find((item) => item.slot === index);
+      return `<rect class="slot-well" data-slot="${index}" data-mech="${id}" x="${col - 0.42}" y="${row - 0.42}" width="0.84" height="0.84" rx="0.12"></rect>
+        <g class="ghost" transform="translate(${col} ${row})">${tileMark(tile?.motif ?? "bar")}</g>`;
     }).join("");
-    const nodes = params.nodes.map((node) => {
-      const lit = node.kind === "lamp" && params.solution_edges.slice(0, node.order ?? 0).every(([a, b]) => runtime.edges.includes(edgeKey(a, b)));
-      const glow = lit ? `<circle class="glow" cx="${node.c}" cy="${node.r - 0.05}" r="0.62"></circle>` : "";
-      const glass = node.kind === "lamp"
-        ? `<path class="bulb" d="M${node.c - 0.16} ${node.r + 0.05} Q${node.c - 0.2} ${node.r - 0.28} ${node.c} ${node.r - 0.36} Q${node.c + 0.2} ${node.r - 0.28} ${node.c + 0.16} ${node.r + 0.05} Z"></path><rect class="collar" x="${node.c - 0.12}" y="${node.r + 0.04}" width="0.24" height="0.1" rx="0.02"></rect>`
-        : `<polygon class="source-cap" points="${hexPoints(node.c, node.r, 0.28)}"></polygon>`;
-      return `<g class="lamp-node${lit ? " lit" : ""}">${glow}${glass}<circle class="port ${node.kind}${lit ? " lit" : ""}${highlight === node.id ? " hi" : ""}" data-port="${node.id}" data-mech="${id}" cx="${node.c}" cy="${node.r}" r="0.3" role="button" aria-label="${esc(node.label_zh)}"></circle><text x="${node.c}" y="${node.r + 0.58}">${esc(node.label_zh)}</text></g>`;
+    const loose = params.tiles.filter((item) => runtime.slot[item.id] == null);
+    const tiles = params.tiles.map((item) => {
+      const placed = runtime.slot[item.id];
+      const col = placed == null ? loose.indexOf(item) : placed % params.cols;
+      const row = placed == null ? params.rows + 0.95 : Math.floor(placed / params.cols);
+      const rot = runtime.rot[item.id] ?? 0;
+      return `<g class="tile${placed == null ? "" : " locked"}${highlight === item.id ? " hi" : ""}" data-tile="${item.id}" data-mech="${id}" data-rot="${rot}" transform="translate(${col} ${row})" role="button" aria-label="${esc(item.label_zh)}">
+        <g transform="rotate(${rot})"><rect class="tile-body" x="-0.32" y="-0.32" width="0.64" height="0.64" rx="0.1"></rect>${tileMark(item.motif)}<polygon class="nock" points="0,-0.24 0.08,-0.14 -0.08,-0.14"></polygon></g>
+        <text class="tile-label" y="0.52">${esc(item.label_zh)}</text>
+      </g>`;
     }).join("");
-    return `<line id="ghost" class="cable" x1="0" y1="0" x2="0" y2="0" visibility="hidden"></line>${cables}${nodes}`;
+    return wells + tiles;
+  }
+
+  private mazeSvg(id: string, params: MazeParams, state: PuzzleState): string {
+    const runtime = state.mechs[id];
+    const cells = Array.from({ length: params.cols * params.rows }, (_, index) => {
+      const col = index % params.cols;
+      const row = Math.floor(index / params.cols);
+      const wall = params.walls.includes(index);
+      const trap = params.traps.includes(index);
+      const goal = index === params.goal;
+      const kind = wall ? "maze-wall" : goal ? "maze-goal" : trap ? "maze-trap" : "maze-floor";
+      const hit = wall ? "" : ` data-cell="${index}" data-mech="${id}" role="button"`;
+      const label = goal ? `<text class="goal-label" x="${col}" y="${row + 0.08}">出口</text>` : "";
+      return `<rect class="${kind}"${hit} x="${col - 0.46}" y="${row - 0.46}" width="0.92" height="0.92" rx="0.08"></rect>${label}`;
+    }).join("");
+    const col = runtime.cell % params.cols;
+    const row = Math.floor(runtime.cell / params.cols);
+    return `${cells}<circle class="token" cx="${col}" cy="${row}" r="0.22"></circle>`;
+  }
+
+  private viewSvg(id: string, params: ViewpointParams, state: PuzzleState, highlight: string): string {
+    const runtime = state.mechs[id];
+    const side = runtime.view === "side";
+    const lanes = side
+      ? `<rect class="lane" x="-0.55" y="-0.55" width="1.1" height="${params.pieces.length - 0.1}" rx="0.12"></rect><rect class="lane" x="1.15" y="-0.55" width="1.1" height="${params.pieces.length - 0.1}" rx="0.12"></rect><text class="lane-label" x="0" y="-0.7">近侧</text><text class="lane-label" x="1.7" y="-0.7">远侧</text>`
+      : `<rect class="pier" x="0.45" y="-0.55" width="0.8" height="${params.pieces.length - 0.1}" rx="0.08"></rect><text class="lane-label" x="0.85" y="-0.7">正面</text>`;
+    const pieces = params.pieces.map((piece, index) => {
+      const x = side ? (runtime.depth[piece.id] === 1 ? 1.7 : 0) : 0.85;
+      return `<g class="piece${highlight === piece.id ? " hi" : ""}" data-piece="${piece.id}" data-mech="${id}" transform="translate(${x} ${index})" role="button" aria-label="${esc(piece.label_zh)}">
+        <rect class="piece-body" x="-0.42" y="-0.22" width="0.84" height="0.44" rx="0.08"></rect>
+        <text class="piece-label" y="0.06">${esc(piece.label_zh)}</text>
+      </g>`;
+    }).join("");
+    const buttonY = params.pieces.length + 0.15;
+    const caption = side ? "看正面" : "看侧面";
+    return `${lanes}${pieces}<g data-view="1" data-mech="${id}" role="button" aria-label="${caption}"><rect class="view-btn" x="-0.2" y="${buttonY}" width="2.1" height="0.52" rx="0.18"></rect><text class="view-btn-text" x="0.85" y="${buttonY + 0.33}">${caption}</text></g>`;
   }
 
   private highlightId(level: Level): string {
@@ -727,10 +728,10 @@ export class Game {
     const svg = this.root.querySelector<SVGSVGElement>("svg.board");
     const level = levelById(this.screen.name === "puzzle" ? this.screen.levelId : "");
     if (!svg || !level || !this.puzzle) return;
-    let drag: { id: number; x: number; y: number; handle: Element | null; rivet: Element | null; port: Element | null; moved: boolean } | null = null;
-    const nearest = (selector: string, x: number, y: number) => {
+    let drag: { id: number; x: number; y: number; sx: number; sy: number; tile: SVGGraphicsElement | null; cell: Element | null; piece: SVGGraphicsElement | null; view: Element | null } | null = null;
+    const nearest = (selector: string, x: number, y: number, limit = 48) => {
       let best: Element | null = null;
-      let score = 36;
+      let score = limit;
       svg.querySelectorAll(selector).forEach((element) => {
         const rect = element.getBoundingClientRect();
         const distance = Math.hypot(x - (rect.left + rect.width / 2), y - (rect.top + rect.height / 2));
@@ -739,7 +740,7 @@ export class Game {
           best = element;
         }
       });
-      return best;
+      return { element: best, score: best ? score : Number.POSITIVE_INFINITY };
     };
     const point = (event: PointerEvent) => {
       const matrix = svg.getScreenCTM()?.inverse();
@@ -751,35 +752,35 @@ export class Game {
     };
     svg.addEventListener("pointerdown", (event) => {
       if (this.locked() || this.overlay?.name === "settlement") return;
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, handle: nearest("[data-handle]", event.clientX, event.clientY), rivet: nearest("[data-rivet]", event.clientX, event.clientY), port: nearest("[data-port]", event.clientX, event.clientY), moved: false };
+      const here = point(event);
+      const tileHit = nearest("[data-tile]", event.clientX, event.clientY);
+      const cellHit = nearest("[data-cell]", event.clientX, event.clientY, 42);
+      const pieceHit = nearest("[data-piece]", event.clientX, event.clientY);
+      const viewHit = nearest("[data-view]", event.clientX, event.clientY, 64);
+      const pick = [tileHit, cellHit, pieceHit, viewHit].reduce((best, hit) => hit.score < best.score ? hit : best);
+      drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        sx: here.x,
+        sy: here.y,
+        tile: pick === tileHit ? tileHit.element as SVGGraphicsElement | null : null,
+        cell: pick === cellHit ? cellHit.element : null,
+        piece: pick === pieceHit ? pieceHit.element as SVGGraphicsElement | null : null,
+        view: pick === viewHit ? viewHit.element : null,
+      };
       svg.setPointerCapture(event.pointerId);
       this.dragging = true;
     });
     svg.addEventListener("pointermove", (event) => {
       if (!drag || drag.id !== event.pointerId) return;
       if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
-      drag.moved = true;
       const here = point(event);
-      if (drag.handle) {
-        const handle = drag.handle as HTMLElement;
-        const angle = snapDeg(pointerDeg(Number(handle.dataset.px), Number(handle.dataset.py), here.x, here.y), Number(handle.dataset.step));
-        const end = beamEnd(Number(handle.dataset.px), Number(handle.dataset.py), angle, 1);
-        const line = svg.querySelector(`[data-beam-line="${handle.dataset.handle}"]`);
-        line?.setAttribute("x2", String(end.c));
-        line?.setAttribute("y2", String(end.r));
-        svg.querySelector(`[data-girder="${handle.dataset.handle}"]`)?.setAttribute("points", girderPoints(Number(handle.dataset.px), Number(handle.dataset.py), end.c, end.r));
-        svg.querySelector(`[data-cap="${handle.dataset.handle}"]`)?.setAttribute("points", hexPoints(end.c, end.r));
-        handle.setAttribute("cx", String(end.c));
-        handle.setAttribute("cy", String(end.r));
-      } else if (drag.port) {
-        const port = drag.port as HTMLElement;
-        const ghost = svg.querySelector("#ghost");
-        ghost?.setAttribute("x1", String(port.getAttribute("cx")));
-        ghost?.setAttribute("y1", String(port.getAttribute("cy")));
-        ghost?.setAttribute("x2", String(here.x));
-        ghost?.setAttribute("y2", String(here.y));
-        ghost?.setAttribute("visibility", "visible");
-      }
+      const target = drag.tile ?? drag.piece;
+      if (!target) return;
+      const base = target.getAttribute("data-base") ?? target.getAttribute("transform") ?? "";
+      if (!target.getAttribute("data-base")) target.setAttribute("data-base", base);
+      target.setAttribute("transform", `translate(${here.x - drag.sx} ${here.y - drag.sy}) ${base}`);
     });
     svg.addEventListener("pointerup", (event) => {
       if (!drag || drag.id !== event.pointerId || !this.puzzle) return;
@@ -788,26 +789,24 @@ export class Game {
       this.dragging = false;
       const moved = Math.hypot(event.clientX - token.x, event.clientY - token.y) >= 8;
       let result = { counted: false, sprung: false, toast: null as string | null, stageCleared: false, levelCleared: false };
-      if (moved && token.handle) {
-        const handle = token.handle as HTMLElement;
+      if (moved && token.tile) {
+        const slot = nearest("[data-slot]", event.clientX, event.clientY, 64).element as HTMLElement | null;
+        if (slot) result = placeTile(level, this.puzzle, token.tile.dataset.mech ?? "", token.tile.dataset.tile ?? "", Number(slot.dataset.slot));
+      } else if (!moved && token.tile) {
+        result = rotateTile(level, this.puzzle, token.tile.dataset.mech ?? "", token.tile.dataset.tile ?? "");
+      } else if (!moved && token.cell) {
+        const cell = token.cell as HTMLElement;
+        result = moveMaze(level, this.puzzle, cell.dataset.mech ?? "", Number(cell.dataset.cell));
+      } else if (moved && token.piece) {
         const here = point(event);
-        const angle = snapDeg(pointerDeg(Number(handle.dataset.px), Number(handle.dataset.py), here.x, here.y), Number(handle.dataset.step));
-        result = releaseBeam(level, this.puzzle, handle.dataset.mech ?? "", handle.dataset.handle ?? "", angle);
-      } else if (moved && token.port) {
-        const other = nearest("[data-port]", event.clientX, event.clientY) as HTMLElement | null;
-        const from = token.port as HTMLElement;
-        if (other && other.dataset.port !== from.dataset.port) {
-          result = connectCable(level, this.puzzle, from.dataset.mech ?? "", from.dataset.port ?? "", other.dataset.port ?? "");
-        }
-      } else if (token.rivet) {
-        const rivet = token.rivet as HTMLElement;
-        result = tapRivet(level, this.puzzle, rivet.dataset.mech ?? "", rivet.dataset.rivet ?? "");
+        result = setDepth(level, this.puzzle, token.piece.dataset.mech ?? "", token.piece.dataset.piece ?? "", here.x > 0.85 ? 1 : 0);
+      } else if (!moved && token.view) {
+        toggleView(level, this.puzzle, (token.view as HTMLElement).dataset.mech ?? "");
+        this.render();
+        return;
       }
       if (result.counted || result.toast) this.afterAction(level, result);
-      else if (this.pending) {
-        this.pending = false;
-        this.render();
-      } else this.render();
+      else this.render();
     });
   }
 
@@ -1134,6 +1133,29 @@ export class Game {
     this.pointers.clear();
     window.removeEventListener("deviceorientation", this.onGyro);
   }
+}
+
+function mechanismSpan(mechanism: Mechanism): { minC: number; minR: number; maxC: number; maxR: number } {
+  if (mechanism.template === "assembly") {
+    const params = mechanism.params as AssemblyParams;
+    return { minC: 0, minR: 0, maxC: Math.max(params.cols - 1, params.tiles.length - 1), maxR: params.rows + 0.95 };
+  }
+  if (mechanism.template === "maze") {
+    const params = mechanism.params as MazeParams;
+    return { minC: 0, minR: 0, maxC: params.cols - 1, maxR: params.rows - 1 };
+  }
+  const count = (mechanism.params as ViewpointParams).pieces.length;
+  return { minC: -0.2, minR: -0.9, maxC: 1.9, maxR: count + 0.67 };
+}
+
+function tileMark(motif: TileMotif): string {
+  if (motif === "nw") return `<path class="mark" d="M-0.18 0.18 H0.18 V0.04 H-0.04 V-0.18 H-0.18 Z"/>`;
+  if (motif === "ne") return `<path class="mark" d="M-0.18 0.18 H0.18 V-0.18 H0.04 V0.04 H-0.18 Z"/>`;
+  if (motif === "sw") return `<path class="mark" d="M-0.18 -0.18 H-0.04 V0.18 H0.18 V0.04 H-0.18 Z"/>`;
+  if (motif === "se") return `<path class="mark" d="M0.04 -0.18 H0.18 V0.18 H-0.18 V0.04 H0.04 Z"/>`;
+  if (motif === "bar") return `<rect class="mark" x="-0.2" y="-0.07" width="0.4" height="0.14" rx="0.03"/>`;
+  if (motif === "key") return `<rect class="mark" x="-0.2" y="-0.08" width="0.26" height="0.16" rx="0.03"/><circle class="mark" cx="0.16" cy="0" r="0.08"/>`;
+  return `<circle class="mark" cx="0" cy="-0.02" r="0.1"/><rect class="mark" x="-0.04" y="-0.02" width="0.08" height="0.2"/>`;
 }
 
 function badgeState(save: Save): "none" | "clear" | "gold" {

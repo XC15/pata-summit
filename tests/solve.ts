@@ -1,17 +1,19 @@
 import { encyclopedia, hotspots, levels, panoramaMeta, postcards, rewardFor, towers } from "../src/catalog";
 import {
-  beamEnd,
-  connectCable,
   createPuzzle,
   currentStage,
   isLevelClear,
-  releaseBeam,
+  mazeNeighbors,
+  moveMaze,
+  placeTile,
+  rotateTile,
+  setDepth,
   starCap,
-  tapRivet,
+  toggleView,
 } from "../src/logic";
 import { freshSave, grantClear, revealHint, startHintWait, claimHintWait } from "../src/save";
 import { hotspotScreen } from "../src/pano-math";
-import type { Level, PuzzleState, TrussParams } from "../src/types";
+import type { AssemblyParams, Level, MazeParams, PuzzleState, ViewpointParams } from "../src/types";
 
 let failed = 0;
 function check(cond: boolean, message: string): void {
@@ -21,41 +23,56 @@ function check(cond: boolean, message: string): void {
   }
 }
 
+function shortest(params: MazeParams, from: number): number[] {
+  const previous = new Map<number, number>([[from, -1]]);
+  const queue = [from];
+  while (queue.length) {
+    const cell = queue.shift()!;
+    if (cell === params.goal) break;
+    for (const next of mazeNeighbors(params, cell)) {
+      if (previous.has(next) || params.traps.includes(next)) continue;
+      previous.set(next, cell);
+      queue.push(next);
+    }
+  }
+  if (!previous.has(params.goal)) throw new Error("maze has no safe path");
+  const path: number[] = [];
+  let cursor = params.goal;
+  while (cursor !== from) {
+    path.push(cursor);
+    cursor = previous.get(cursor)!;
+  }
+  return path.reverse();
+}
+
 function playPerfect(level: Level, state = createPuzzle(level)): PuzzleState {
   let guard = 0;
   while (!isLevelClear(level, state)) {
-    if (++guard > 40) throw new Error(`solver stuck ${level.level_id}`);
+    if (++guard > 80) throw new Error(`solver stuck ${level.level_id}`);
     const stage = currentStage(level, state);
     if (stage == null) break;
-    let moved = false;
-    for (const mechanism of level.mechanisms.filter((item) => item.stage === stage)) {
-      if (mechanism.template === "truss_rivet") {
-        const params = mechanism.params as TrussParams;
-        const runtime = state.mechs[mechanism.mechanism_id];
-        const beam = params.beams.find((item) => runtime.beams[item.id] !== item.correct_deg);
-        if (beam) {
-          releaseBeam(level, state, mechanism.mechanism_id, beam.id, beam.correct_deg);
-          moved = true;
-          break;
-        }
-        const rivet = params.nodes.find((item) => (runtime.rivets[item.id] ?? 0) < item.rivet_turns);
-        if (rivet) {
-          tapRivet(level, state, mechanism.mechanism_id, rivet.id);
-          moved = true;
-          break;
-        }
-      } else if (mechanism.template === "circuit") {
-        const params = mechanism.params;
-        const runtime = state.mechs[mechanism.mechanism_id];
-        const next = params.solution_edges.find(([a, b]) => !runtime.edges.includes(a < b ? `${a}|${b}` : `${b}|${a}`));
-        if (next) {
-          connectCable(level, state, mechanism.mechanism_id, next[0], next[1]);
-          moved = true;
-          break;
-        }
+    const mechanism = level.mechanisms.find((item) => item.stage === stage);
+    if (!mechanism) throw new Error(`missing stage ${level.level_id}`);
+    const runtime = state.mechs[mechanism.mechanism_id];
+    if (mechanism.template === "assembly") {
+      const params = mechanism.params as AssemblyParams;
+      const tile = params.tiles.find((item) => runtime.slot[item.id] !== item.slot);
+      if (!tile) throw new Error(`assembly stuck ${level.level_id}`);
+      if ((runtime.rot[tile.id] ?? 0) !== tile.rot) rotateTile(level, state, mechanism.mechanism_id, tile.id);
+      else placeTile(level, state, mechanism.mechanism_id, tile.id, tile.slot);
+    } else if (mechanism.template === "maze") {
+      const params = mechanism.params as MazeParams;
+      const next = shortest(params, runtime.cell)[0];
+      moveMaze(level, state, mechanism.mechanism_id, next);
+    } else {
+      const params = mechanism.params as ViewpointParams;
+      if (runtime.view !== "side") toggleView(level, state, mechanism.mechanism_id);
+      else {
+        const piece = params.pieces.find((item) => runtime.depth[item.id] !== item.depth);
+        if (!piece) throw new Error(`view stuck ${level.level_id}`);
+        setDepth(level, state, mechanism.mechanism_id, piece.id, piece.depth);
       }
     }
-    if (!moved) throw new Error(`no move ${level.level_id} stage ${stage}`);
   }
   return state;
 }
@@ -70,16 +87,6 @@ check(new Set(hotspots.map((item) => item.category)).size === 4, "hotspot catego
 for (const level of levels) {
   check(level.hints.length === 3, `${level.level_id} hints`);
   check(level.hints.map((item) => item.gear_cost).join() === "1,2,3", `${level.level_id} costs`);
-  for (const mechanism of level.mechanisms) {
-    if (mechanism.template !== "truss_rivet") continue;
-    const params = mechanism.params as TrussParams;
-    for (const item of params.beams) {
-      const pivot = params.nodes.find((node) => node.id === item.pivot_node)!;
-      const end = beamEnd(pivot.c, pivot.r, item.correct_deg, item.length);
-      const hit = params.nodes.some((node) => Math.hypot(node.c - end.c, node.r - end.r) < 0.02);
-      check(hit, `${level.level_id} ${item.id} lands on a node`);
-    }
-  }
   const solved = playPerfect(level);
   check(solved.steps === level.par_steps, `${level.level_id} par ${solved.steps} != ${level.par_steps}`);
   check(
@@ -90,19 +97,38 @@ for (const level of levels) {
 
 const first = levels[0];
 const wrong = createPuzzle(first);
-const early = tapRivet(first, wrong, "eiffel_01_truss", "N3");
-check(early.counted && early.sprung && wrong.steps === 1, "early rivet costs a step");
-check(wrong.mechs.eiffel_01_truss.rivets.N3 === 0, "early rivet does not lock");
-const missed = releaseBeam(first, wrong, "eiffel_01_truss", "B2", 45);
-check(missed.sprung && wrong.mechs.eiffel_01_truss.beams.B2 === 0, "wrong beam springs back");
+const missed = placeTile(first, wrong, "eiffel_01_assembly", "A", 1);
+check(missed.counted && missed.sprung && wrong.steps === 1, "wrong slot costs a step");
+check(wrong.mechs.eiffel_01_assembly.slot.A == null, "wrong tile springs back");
 const afterWrong = playPerfect(first, wrong);
 check(afterWrong.steps === 5, "mistakes stay in the step count");
-check(starCap({ par: 3, steps: 5, hintTier: 0, challengeBroken: false }) === 2, "over par is two stars");
+check(starCap({ par: 4, steps: 5, hintTier: 0, challengeBroken: false }) === 2, "over par is two stars");
+
+const side = levels[4];
+const front = createPuzzle(side);
+const hidden = setDepth(side, front, "eiffel_05_view", "M", 1);
+check(!hidden.counted && front.steps === 0, "front view does not move a beam");
+
+const trapLevel = levels[6];
+const trapState = createPuzzle(trapLevel);
+while (currentStage(trapLevel, trapState) === 1) {
+  const mechanism = trapLevel.mechanisms[0];
+  const params = mechanism.params as AssemblyParams;
+  const runtime = trapState.mechs[mechanism.mechanism_id];
+  const tile = params.tiles.find((item) => runtime.slot[item.id] !== item.slot)!;
+  if ((runtime.rot[tile.id] ?? 0) !== tile.rot) rotateTile(trapLevel, trapState, mechanism.mechanism_id, tile.id);
+  else placeTile(trapLevel, trapState, mechanism.mechanism_id, tile.id, tile.slot);
+}
+const fell = moveMaze(trapLevel, trapState, "eiffel_07_maze", 1);
+check(fell.sprung && trapState.mechs.eiffel_07_maze.cell === 0, "trap returns to the entrance");
 
 const challenge = levels[3];
 const rushed = createPuzzle(challenge);
-for (let i = 0; i < 5; i += 1) releaseBeam(challenge, rushed, "eiffel_04_truss", "B1", 45);
-check(rushed.steps === 5 && !rushed.challengeBroken, "wrong snaps before the limit");
+for (let i = 0; i < 6; i += 1) {
+  moveMaze(challenge, rushed, "eiffel_04_maze", 1);
+  moveMaze(challenge, rushed, "eiffel_04_maze", 0);
+}
+check(rushed.steps === 12 && !rushed.challengeBroken, "detours before the limit");
 playPerfect(challenge, rushed);
 check(rushed.challengeBroken && isLevelClear(challenge, rushed), "step limit breaks then still clears");
 check(starCap({ par: 8, steps: rushed.steps, hintTier: 0, challengeBroken: true }) === 1, "broken challenge is one star");

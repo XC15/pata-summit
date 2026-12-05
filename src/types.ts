@@ -8,54 +8,50 @@ export type DesignIntent =
   | "synthesis"
   | "summit";
 
-export type TrussNode = {
-  id: string;
-  c: number;
-  r: number;
-  rivet_turns: number;
-  rivet_dir: "cw" | "ccw";
-  reset_group: string;
-};
+export type TileMotif = "nw" | "ne" | "sw" | "se" | "bar" | "key" | "bolt";
 
-export type TrussBeam = {
+export type AssemblyTile = {
   id: string;
-  pivot_node: string;
-  length: number;
-  initial_deg: number;
-  correct_deg: number;
-  step_deg: number;
-  reset_group: string;
-};
-
-export type TrussParams = {
-  grid: { cols: number; rows: number };
-  nodes: TrussNode[];
-  beams: TrussBeam[];
-};
-
-export type CircuitNode = {
-  id: string;
-  kind: "source" | "lamp" | "junction";
-  c: number;
-  r: number;
-  order: number | null;
+  slot: number;
+  rot: number;
+  initial_rot: number;
+  motif: TileMotif;
   label_zh: string;
 };
 
-export type CircuitParams = {
-  order_mode: "prefix" | "any";
-  nodes: CircuitNode[];
-  cables: { id: string; reset_group: string }[];
-  solution_edges: [string, string][];
+export type AssemblyParams = {
+  cols: number;
+  rows: number;
+  tiles: AssemblyTile[];
+};
+
+export type MazeParams = {
+  cols: number;
+  rows: number;
+  walls: number[];
+  traps: number[];
+  start: number;
+  goal: number;
+};
+
+export type ViewPiece = {
+  id: string;
+  label_zh: string;
+  initial_depth: number;
+  depth: number;
+};
+
+export type ViewpointParams = {
+  pieces: ViewPiece[];
 };
 
 export type Mechanism = {
   mechanism_id: string;
   level_id: string;
-  template: "truss_rivet" | "circuit";
+  template: "assembly" | "maze" | "viewpoint";
   role: "main" | "aux";
   stage: number;
-  params: TrussParams | CircuitParams;
+  params: AssemblyParams | MazeParams | ViewpointParams;
 };
 
 export type Hint = {
@@ -149,9 +145,11 @@ export type Encyclopedia = {
 };
 
 export type MechRuntime = {
-  beams: Record<string, number>;
-  rivets: Record<string, number>;
-  edges: string[];
+  rot: Record<string, number>;
+  slot: Record<string, number | null>;
+  cell: number;
+  depth: Record<string, number>;
+  view: "front" | "side";
 };
 
 export type PuzzleState = {

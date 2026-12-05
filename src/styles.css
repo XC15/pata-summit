@@ -246,6 +246,26 @@ button, .primary {
 .glow { fill: #f0c27a; opacity: 0.28; }
 .cable { stroke: #e7d7b0; stroke-width: 0.08; stroke-linecap: round; }
 .board text { fill: #f3ecdf; font-size: 0.2px; text-anchor: middle; }
+.slot-well { fill: rgba(16, 20, 28, 0.28); stroke: rgba(240, 215, 164, 0.7); stroke-width: 0.035; pointer-events: all; }
+.ghost { opacity: 0.34; pointer-events: none; }
+.tile { cursor: pointer; }
+.tile-body { fill: #f0e2c8; stroke: #1c140f; stroke-width: 0.03; pointer-events: all; }
+.mark { fill: #1c140f; pointer-events: none; }
+.nock { fill: #d7a441; pointer-events: none; }
+.tile-label, .piece-label, .goal-label { fill: #1c140f; font-size: 0.16px; pointer-events: none; }
+.tile.hi .tile-body, .piece.hi .piece-body { stroke: #fff4cc; stroke-width: 0.05; }
+.maze-floor, .maze-trap, .maze-goal, .maze-wall { stroke-width: 0.02; }
+.maze-floor { fill: #314556; stroke: rgba(240, 215, 164, 0.28); pointer-events: all; }
+.maze-trap { fill: #4a3a32; stroke: #e07a5a; stroke-dasharray: 0.08 0.05; pointer-events: all; }
+.maze-goal { fill: #e0b45a; stroke: #1c140f; pointer-events: all; }
+.maze-wall { fill: #14110e; stroke: #14110e; }
+.token { fill: #f7f1e6; stroke: #1c140f; stroke-width: 0.04; pointer-events: none; }
+.lane { fill: rgba(16, 20, 28, 0.42); stroke: rgba(240, 215, 164, 0.4); stroke-width: 0.025; }
+.pier { fill: #8d5a3c; }
+.lane-label { fill: #f3ecdf; font-size: 0.18px; }
+.piece-body { fill: #e0a06a; stroke: #1c140f; stroke-width: 0.03; pointer-events: all; }
+.view-btn { fill: #efe6d6; pointer-events: all; }
+.view-btn-text { fill: #1c140f; font-size: 0.22px; pointer-events: none; }
 .member.hi .girder, .member.hi .cap, .rivet.hi, .port.hi { stroke: #fff4cc; filter: drop-shadow(0 0 3px #d7a441); }
 
 .banner, .intro, .toast p {

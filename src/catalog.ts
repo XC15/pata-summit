@@ -1,36 +1,24 @@
 import type {
-  CircuitParams,
+  AssemblyParams,
   Encyclopedia,
   Hint,
   Hotspot,
   Level,
+  MazeParams,
   Mechanism,
   Postcard,
   Reward,
+  TileMotif,
   Tower,
-  TrussParams,
+  ViewpointParams,
 } from "./types";
 
-function truss(levelId: string, suffix: string, stage: number, params: TrussParams, role: "main" | "aux" = "main"): Mechanism {
-  return {
-    mechanism_id: `${levelId}_${suffix}`,
-    level_id: levelId,
-    template: "truss_rivet",
-    role,
-    stage,
-    params,
-  };
+function mech(levelId: string, suffix: string, stage: number, template: Mechanism["template"], params: Mechanism["params"], role: "main" | "aux" = "main"): Mechanism {
+  return { mechanism_id: `${levelId}_${suffix}`, level_id: levelId, template, role, stage, params };
 }
 
-function circuit(levelId: string, stage: number, params: CircuitParams): Mechanism {
-  return {
-    mechanism_id: `${levelId}_circuit`,
-    level_id: levelId,
-    template: "circuit",
-    role: "aux",
-    stage,
-    params,
-  };
+function tile(id: string, slot: number, motif: TileMotif, label: string, initial = 0) {
+  return { id, slot, rot: 0, motif, label_zh: label, initial_rot: initial };
 }
 
 function hints(levelId: string, lines: [string, string, string][]): Hint[] {
@@ -51,34 +39,16 @@ function hints(levelId: string, lines: [string, string, string][]): Hint[] {
   });
 }
 
-const node = (id: string, c: number, r: number, turns = 0) => ({
-  id,
-  c,
-  r,
-  rivet_turns: turns,
-  rivet_dir: "cw" as const,
-  reset_group: `rivet_${id}`,
-});
+function assembly(cols: number, rows: number, tiles: ReturnType<typeof tile>[]): AssemblyParams {
+  return { cols, rows, tiles };
+}
 
-const beam = (id: string, pivot: string, initial: number, correct: number) => ({
-  id,
-  pivot_node: pivot,
-  length: 1,
-  initial_deg: initial,
-  correct_deg: correct,
-  step_deg: 45,
-  reset_group: `beam_${id}`,
-});
+function maze(cols: number, rows: number, walls: number[], start: number, goal: number, traps: number[] = []): MazeParams {
+  return { cols, rows, walls, traps, start, goal };
+}
 
-function lamps(ids: { id: string; c: number; r: number; kind: "source" | "lamp"; order: number | null; label: string }[]): CircuitParams["nodes"] {
-  return ids.map((item) => ({
-    id: item.id,
-    kind: item.kind,
-    c: item.c,
-    r: item.r,
-    order: item.order,
-    label_zh: item.label,
-  }));
+function view(pieces: ViewpointParams["pieces"]): ViewpointParams {
+  return { pieces };
 }
 
 export const towers: Tower[] = [
@@ -87,9 +57,9 @@ export const towers: Tower[] = [
     display_name_zh: "埃菲尔铁塔",
     sort_order: 1,
     unlock_after_level_id: null,
-    main_template: "truss_rivet",
-    aux_template: "circuit",
-    summary_zh: "巴黎的锻铁塔，一级一级把塔身重新接上。",
+    main_template: "assembly",
+    aux_template: "maze",
+    summary_zh: "巴黎的锻铁塔。拼上塔基，穿过通道，再换个侧面把梁拨正。",
     panorama_id: "pan_eiffel",
     encyclopedia_id: "enc_eiffel",
     badge_id: "badge_eiffel",
@@ -178,12 +148,12 @@ export const levels: Level[] = [
     level_id: "eiffel_01",
     tower_id: "eiffel",
     index: 1,
-    display_name_zh: "底层桁架",
+    display_name_zh: "塔基拼图",
     design_intent: "tutorial",
-    objective_zh: "接通底层桁架并锁上铆钉。",
-    intro_zh: "把钢梁转到圆点上，再点铆钉。",
+    objective_zh: "把四块塔基放进对应的格子。",
+    intro_zh: "看格子里的淡影，把四块塔基拖进去。放错会弹回去。",
     stage_count: 1,
-    par_steps: 3,
+    par_steps: 4,
     step_limit: null,
     time_limit_sec: null,
     star_rule_id: "star_standard",
@@ -192,28 +162,29 @@ export const levels: Level[] = [
     is_summit: false,
     panorama_id: null,
     mechanisms: [
-      truss("eiffel_01", "truss", 1, {
-        grid: { cols: 2, rows: 2 },
-        nodes: [node("N1", 0, 1), node("N2", 1, 1), node("N3", 1, 0, 1), node("N4", 0, 0)],
-        beams: [beam("B1", "N1", 0, 0), beam("B2", "N2", 0, 90), beam("B3", "N3", 90, 180)],
-      }),
+      mech("eiffel_01", "assembly", 1, "assembly", assembly(2, 2, [
+        tile("A", 0, "nw", "左上拱"),
+        tile("B", 1, "ne", "右上拱"),
+        tile("C", 2, "sw", "左柱"),
+        tile("D", 3, "se", "右柱"),
+      ])),
     ],
     hintLines: [
-      ["先把还没接上的钢梁转到圆点上。", "", ""],
-      ["转动右下角那根梁，让它朝上接到顶上的节点。", "B2", "看右下角那根还没接上的钢梁"],
-      ["B1 保持 0°。B2 转到 90°，B3 转到 180°，再点一次 N3 的铆钉。", "N3", "看上方节点上的铆钉"],
+      ["格子里的淡影就是每一块该在的样子。", "", ""],
+      ["先放左上那块拱，纹样和淡影重合再松手。", "A", "看托盘里的左上拱"],
+      ["左上、右上、左柱、右柱各放一块。这一关不用旋转。", "D", "看右柱"],
     ],
   }),
   level({
     level_id: "eiffel_02",
     tower_id: "eiffel",
     index: 2,
-    display_name_zh: "铆钉室",
+    display_name_zh: "转正的铁骨",
     design_intent: "familiar",
-    objective_zh: "四根梁全部接上，并拧完两处铆钉。",
-    intro_zh: "工作台上收一个十字接头。梁都卡进圆点后，底部中间的铆钉要拧两下。",
+    objective_zh: "把转反的一块转正，再把四块都放进格子。",
+    intro_zh: "有一块方向反了。点一下转动，三角朝上再拖进格子。",
     stage_count: 1,
-    par_steps: 7,
+    par_steps: 5,
     step_limit: null,
     time_limit_sec: null,
     star_rule_id: "star_standard",
@@ -222,28 +193,29 @@ export const levels: Level[] = [
     is_summit: false,
     panorama_id: null,
     mechanisms: [
-      truss("eiffel_02", "truss", 1, {
-        grid: { cols: 3, rows: 2 },
-        nodes: [node("A", 0, 1), node("B", 1, 1, 2), node("C", 2, 1), node("D", 1, 0, 1)],
-        beams: [beam("B1", "A", 90, 0), beam("B2", "B", 0, 90), beam("B3", "C", 90, 180), beam("B4", "D", 90, 270)],
-      }),
+      mech("eiffel_02", "assembly", 1, "assembly", assembly(2, 2, [
+        tile("A", 0, "nw", "左上拱"),
+        tile("B", 1, "ne", "右上拱", 270),
+        tile("C", 2, "sw", "左柱"),
+        tile("D", 3, "se", "右柱"),
+      ])),
     ],
     hintLines: [
-      ["四根梁都要接到节点上。铆钉要等梁接好再点。", "", ""],
-      ["底部中间的铆钉要连点两次。", "B", "看底部中间的铆钉"],
-      ["B1 到 0°，B2 到 90°，B3 到 180°，B4 到 270°。B 点两次，D 点一次。", "B4", "看上方那根梁"],
+      ["点碎片会顺时针转 90°。三角朝上才放得进。", "", ""],
+      ["右上拱现在是歪的，点一次就正了。", "B", "看右上拱"],
+      ["右上拱点一次，再把四块按淡影放进格子。", "B", "还是看右上拱"],
     ],
   }),
   level({
     level_id: "eiffel_03",
     tower_id: "eiffel",
     index: 3,
-    display_name_zh: "第一条灯线",
+    display_name_zh: "拱门通道",
     design_intent: "combine",
-    objective_zh: "先接通桁架，再从电源点亮两盏灯。",
-    intro_zh: "先把这一跨铁骨接上。下一段从电源拉出塔身上的第一串灯。",
+    objective_zh: "先拼好拱门，再从入口走到出口。",
+    intro_zh: "先把三块拱门拼上。通道打开后，点相邻的格子往出口走。",
     stage_count: 2,
-    par_steps: 5,
+    par_steps: 7,
     step_limit: null,
     time_limit_sec: null,
     star_rule_id: "star_standard",
@@ -252,26 +224,17 @@ export const levels: Level[] = [
     is_summit: false,
     panorama_id: null,
     mechanisms: [
-      truss("eiffel_03", "truss", 1, {
-        grid: { cols: 2, rows: 2 },
-        nodes: [node("N1", 0, 1), node("N2", 1, 1), node("N3", 1, 0, 1)],
-        beams: [beam("B1", "N1", 45, 0), beam("B2", "N2", 0, 90)],
-      }),
-      circuit("eiffel_03", 2, {
-        order_mode: "prefix",
-        nodes: lamps([
-          { id: "S", c: 0, r: 1, kind: "source", order: null, label: "电源" },
-          { id: "L1", c: 1, r: 1, kind: "lamp", order: 1, label: "灯 1" },
-          { id: "L2", c: 1, r: 0, kind: "lamp", order: 2, label: "灯 2" },
-        ]),
-        cables: [{ id: "C1", reset_group: "cable_C1" }, { id: "C2", reset_group: "cable_C2" }],
-        solution_edges: [["S", "L1"], ["L1", "L2"]],
-      }),
+      mech("eiffel_03", "assembly", 1, "assembly", assembly(3, 1, [
+        tile("A", 0, "nw", "左拱"),
+        tile("B", 1, "bar", "中梁"),
+        tile("C", 2, "ne", "右拱"),
+      ])),
+      mech("eiffel_03", "maze", 2, "maze", maze(3, 3, [4], 0, 8), "aux"),
     ],
     hintLines: [
-      ["这一关分成两段。先接钢梁，灯会在下一段出现。", "", ""],
-      ["灯要从电源开始，按灯上的数字接。", "L1", "看标着灯 1 的圆点"],
-      ["B1 到 0°，B2 到 90°，点一次 N3。然后连接电源到灯 1，再连到灯 2。", "S", "看电源"],
+      ["这一关两段。拼图完成，通道才会出现。", "", ""],
+      ["通道中间有一根挡梁，从左边绕下去再横着走到出口。", "8", "看出口"],
+      ["三块拱按从左到右放下。通道走左边：下、下、右、右。", "A", "看左拱"],
     ],
   }),
   level({
@@ -280,8 +243,8 @@ export const levels: Level[] = [
     index: 4,
     display_name_zh: "赶工",
     design_intent: "challenge",
-    objective_zh: "在 12 步以内接通六根梁和两颗铆钉。",
-    intro_zh: "脚手架还围着这一跨。十二步以内把梁从底边收到顶边，松错也算一步。",
+    objective_zh: "在 12 步以内走出脚手架通道。",
+    intro_zh: "从入口走到出口。绕路也算一步，十二步用完这一段会重置。",
     stage_count: 1,
     par_steps: 8,
     step_limit: 12,
@@ -292,35 +255,24 @@ export const levels: Level[] = [
     is_summit: false,
     panorama_id: null,
     mechanisms: [
-      truss("eiffel_04", "truss", 1, {
-        grid: { cols: 3, rows: 3 },
-        nodes: [node("A", 0, 2), node("B", 1, 2), node("C", 2, 2, 1), node("F", 2, 1), node("I", 2, 0, 1), node("H", 1, 0), node("G", 0, 0)],
-        beams: [
-          beam("B1", "A", 90, 0),
-          beam("B2", "B", 90, 0),
-          beam("B3", "C", 0, 90),
-          beam("B4", "F", 180, 90),
-          beam("B5", "I", 90, 180),
-          beam("B6", "H", 90, 180),
-        ],
-      }),
+      mech("eiffel_04", "maze", 1, "maze", maze(5, 5, [3, 5, 6, 8, 16, 17, 18], 0, 24)),
     ],
     hintLines: [
-      ["步数有限。看准再松手，松错也会记一步。", "", ""],
-      ["梁要沿底边走到右边，再爬上顶边。", "B3", "看右下角那根朝上的梁"],
-      ["六根梁按底边、右边、顶边的顺序转到能接上节点的角度，然后点 C 和 I。", "I", "看右上角的铆钉"],
+      ["有一条短的，也有一条绕远的。步数很紧。", "", ""],
+      ["先沿上边走到第三格，再向下，不要钻进死角。", "2", "看上边可以转弯的那一格"],
+      ["最短是 8 步：右、右、下、下、右、右、下、下。", "24", "看出口"],
     ],
   }),
   level({
     level_id: "eiffel_05",
     tower_id: "eiffel",
     index: 5,
-    display_name_zh: "交叉支杆",
+    display_name_zh: "错层",
     design_intent: "mislead",
-    objective_zh: "让三根梁都卡在真正的节点上。",
-    intro_zh: "斜杆和空心圆点是干扰。只有带金色把手的梁，转到真正的圆点上才算接好。",
+    objective_zh: "在侧面把两根梁拨到正确的一层。",
+    intro_zh: "正面看起来是齐的。换到侧面，只拨那些不在正确一层的梁。",
     stage_count: 1,
-    par_steps: 4,
+    par_steps: 2,
     step_limit: null,
     time_limit_sec: null,
     star_rule_id: "star_standard",
@@ -329,16 +281,16 @@ export const levels: Level[] = [
     is_summit: false,
     panorama_id: null,
     mechanisms: [
-      truss("eiffel_05", "truss", 1, {
-        grid: { cols: 3, rows: 3 },
-        nodes: [node("M", 1, 1), node("E", 2, 1, 1), node("W", 0, 1), node("N", 1, 0), node("S", 1, 2), node("X", 2, 0), node("Y", 0, 2)],
-        beams: [beam("P1", "M", 90, 0), beam("P2", "E", 90, 180), beam("P3", "W", 270, 0)],
-      }),
+      mech("eiffel_05", "view", 1, "viewpoint", view([
+        { id: "N", label_zh: "上梁", initial_depth: 0, depth: 0 },
+        { id: "M", label_zh: "中梁", initial_depth: 0, depth: 1 },
+        { id: "F", label_zh: "下梁", initial_depth: 1, depth: 0 },
+      ])),
     ],
     hintLines: [
-      ["看上去对称的圆点，不一定是梁能卡住的方向。", "", ""],
-      ["中间这根梁要横着接到右边，而不是朝上。", "P1", "看中间这根梁"],
-      ["P1 到 0°，P2 到 180°，P3 到 0°，再点一次右边的铆钉。", "E", "看右边的铆钉"],
+      ["正面看不出前后。先换到侧面。", "", ""],
+      ["上梁已经在近侧，拨它会弹回来。", "N", "看上梁"],
+      ["中梁拨到远侧，下梁拨到近侧。上梁不要动。", "M", "看中梁"],
     ],
   }),
   level({
@@ -347,10 +299,10 @@ export const levels: Level[] = [
     index: 6,
     display_name_zh: "三道闸",
     design_intent: "multistep",
-    objective_zh: "依次完成底段桁架、灯线和顶段铆钉。",
-    intro_zh: "三道平台由下往上开：先铁骨，再顺着灯，最后锁主铆钉。",
+    objective_zh: "拼踏板、穿过通道，再在侧面拨正主梁。",
+    intro_zh: "三道闸：先拼踏板，再走通道，最后换到侧面拨主梁。",
     stage_count: 3,
-    par_steps: 7,
+    par_steps: 8,
     step_limit: null,
     time_limit_sec: null,
     star_rule_id: "star_standard",
@@ -359,46 +311,29 @@ export const levels: Level[] = [
     is_summit: false,
     panorama_id: null,
     mechanisms: [
-      truss("eiffel_06", "truss", 1, {
-        grid: { cols: 2, rows: 2 },
-        nodes: [node("A", 0, 1), node("B", 1, 1), node("C", 1, 0, 1)],
-        beams: [beam("B1", "A", 45, 0), beam("B2", "B", 0, 90)],
-      }),
-      circuit("eiffel_06", 2, {
-        order_mode: "prefix",
-        nodes: lamps([
-          { id: "S", c: 0, r: 2, kind: "source", order: null, label: "电源" },
-          { id: "L1", c: 1, r: 2, kind: "lamp", order: 1, label: "灯 1" },
-          { id: "L2", c: 1, r: 1, kind: "lamp", order: 2, label: "灯 2" },
-          { id: "L3", c: 1, r: 0, kind: "lamp", order: 3, label: "灯 3" },
-        ]),
-        cables: [
-          { id: "C1", reset_group: "cable_C1" },
-          { id: "C2", reset_group: "cable_C2" },
-          { id: "C3", reset_group: "cable_C3" },
-        ],
-        solution_edges: [["S", "L1"], ["L1", "L2"], ["L2", "L3"]],
-      }),
-      truss("eiffel_06", "crown", 3, {
-        grid: { cols: 1, rows: 1 },
-        nodes: [node("M1", 0, 0, 1)],
-        beams: [],
-      }),
+      mech("eiffel_06", "assembly", 1, "assembly", assembly(2, 1, [
+        tile("A", 0, "key", "左踏板"),
+        tile("B", 1, "bolt", "右踏板", 270),
+      ])),
+      mech("eiffel_06", "maze", 2, "maze", maze(3, 3, [4], 0, 8), "aux"),
+      mech("eiffel_06", "view", 3, "viewpoint", view([
+        { id: "M", label_zh: "主梁", initial_depth: 0, depth: 1 },
+      ]), "aux"),
     ],
     hintLines: [
-      ["一共三段。下一段要等这一段锁上才肯动。", "", ""],
-      ["灯按 1、2、3 的顺序从电源接上去。", "L1", "看灯 1"],
-      ["先把两根梁转到 0° 和 90° 并点 C。再接电源、灯 1、灯 2、灯 3。最后点主铆钉。", "M1", "看主铆钉"],
+      ["一段完成，下一段才打开。", "", ""],
+      ["右踏板要先点一次转正。通道从左边绕过中间的挡梁。", "B", "看右踏板"],
+      ["右踏板点一次后两块都放下。通道下、下、右、右。主梁换到侧面再拨到远侧。", "M", "看主梁"],
     ],
   }),
   level({
     level_id: "eiffel_07",
     tower_id: "eiffel",
     index: 7,
-    display_name_zh: "灯塔联调",
+    display_name_zh: "踏板联调",
     design_intent: "synthesis",
-    objective_zh: "接通整段桁架，再按顺序点亮三盏灯。",
-    intro_zh: "灯带要等铁骨合拢。接线只能从电源开始，由下往上，跳号会弹开。",
+    objective_zh: "拼好三块踏板，再避开空板走到出口。",
+    intro_zh: "先把踏板拼正。通道右上角有一块空板，踩上去会回到入口。",
     stage_count: 2,
     par_steps: 8,
     step_limit: null,
@@ -409,31 +344,17 @@ export const levels: Level[] = [
     is_summit: false,
     panorama_id: null,
     mechanisms: [
-      truss("eiffel_07", "truss", 1, {
-        grid: { cols: 3, rows: 2 },
-        nodes: [node("A", 0, 1), node("B", 1, 1, 1), node("C", 2, 1), node("D", 1, 0)],
-        beams: [beam("B1", "A", 90, 0), beam("B2", "B", 0, 90), beam("B3", "C", 90, 180), beam("B4", "D", 90, 270)],
-      }),
-      circuit("eiffel_07", 2, {
-        order_mode: "prefix",
-        nodes: lamps([
-          { id: "S", c: 0, r: 2, kind: "source", order: null, label: "电源" },
-          { id: "L1", c: 1, r: 2, kind: "lamp", order: 1, label: "灯 1" },
-          { id: "L2", c: 2, r: 1, kind: "lamp", order: 2, label: "灯 2" },
-          { id: "L3", c: 2, r: 0, kind: "lamp", order: 3, label: "灯 3" },
-        ]),
-        cables: [
-          { id: "C1", reset_group: "cable_C1" },
-          { id: "C2", reset_group: "cable_C2" },
-          { id: "C3", reset_group: "cable_C3" },
-        ],
-        solution_edges: [["S", "L1"], ["L1", "L2"], ["L2", "L3"]],
-      }),
+      mech("eiffel_07", "assembly", 1, "assembly", assembly(3, 1, [
+        tile("A", 0, "nw", "左踏板"),
+        tile("B", 1, "bar", "中踏板", 270),
+        tile("C", 2, "ne", "右踏板"),
+      ])),
+      mech("eiffel_07", "maze", 2, "maze", maze(3, 3, [4], 0, 8, [1]), "aux"),
     ],
     hintLines: [
-      ["先把铁骨收拢，灯才会按顺序接受接线。", "", ""],
-      ["三盏灯必须从下往上接，跳号会弹开。", "L2", "看灯 2"],
-      ["四根梁分别到 0°、90°、180°、270°，点一次 B。再按电源、灯 1、灯 2、灯 3 连接。", "B", "看底部中间的铆钉"],
+      ["中踏板的方向不对。通道里带裂纹的那格是空的。", "", ""],
+      ["不要走右上角。从左边绕下去。", "1", "看入口右边那块空板"],
+      ["中踏板点一次，三块按淡影放下。通道走左：下、下、右、右。", "B", "看中踏板"],
     ],
   }),
   level({
@@ -442,10 +363,10 @@ export const levels: Level[] = [
     index: 8,
     display_name_zh: "塔冠",
     design_intent: "summit",
-    objective_zh: "装好塔冠，由下至上点亮四盏灯，锁上主铆钉。",
-    intro_zh: "塔冠分三段：先收接头，再点亮四盏冠灯，最后锁上主铆钉。",
+    objective_zh: "拼上冠架，穿过最后的通道，再在侧面拨正两根梁。",
+    intro_zh: "塔冠分三段：先拼冠架，再走最后的通道，最后换到侧面把两根梁拨正。",
     stage_count: 3,
-    par_steps: 11,
+    par_steps: 14,
     step_limit: null,
     time_limit_sec: null,
     star_rule_id: "star_standard",
@@ -454,38 +375,22 @@ export const levels: Level[] = [
     is_summit: true,
     panorama_id: "pan_eiffel",
     mechanisms: [
-      truss("eiffel_08", "truss", 1, {
-        grid: { cols: 3, rows: 2 },
-        nodes: [node("A", 0, 1), node("B", 1, 1, 1), node("C", 2, 1), node("D", 1, 0, 1)],
-        beams: [beam("B1", "A", 45, 0), beam("B2", "B", 0, 90), beam("B3", "C", 90, 180), beam("B4", "D", 180, 270)],
-      }),
-      circuit("eiffel_08", 2, {
-        order_mode: "prefix",
-        nodes: lamps([
-          { id: "S", c: 0, r: 3, kind: "source", order: null, label: "电源" },
-          { id: "L1", c: 1, r: 2, kind: "lamp", order: 1, label: "灯 1" },
-          { id: "L2", c: 1, r: 1, kind: "lamp", order: 2, label: "灯 2" },
-          { id: "L3", c: 1, r: 0, kind: "lamp", order: 3, label: "灯 3" },
-          { id: "L4", c: 2, r: 0, kind: "lamp", order: 4, label: "灯 4" },
-        ]),
-        cables: [
-          { id: "C1", reset_group: "cable_C1" },
-          { id: "C2", reset_group: "cable_C2" },
-          { id: "C3", reset_group: "cable_C3" },
-          { id: "C4", reset_group: "cable_C4" },
-        ],
-        solution_edges: [["S", "L1"], ["L1", "L2"], ["L2", "L3"], ["L3", "L4"]],
-      }),
-      truss("eiffel_08", "crown", 3, {
-        grid: { cols: 1, rows: 1 },
-        nodes: [node("M1", 0, 0, 1)],
-        beams: [],
-      }),
+      mech("eiffel_08", "assembly", 1, "assembly", assembly(2, 2, [
+        tile("A", 0, "nw", "左冠"),
+        tile("B", 1, "ne", "右冠", 270),
+        tile("C", 2, "sw", "左脚", 270),
+        tile("D", 3, "se", "右脚"),
+      ])),
+      mech("eiffel_08", "maze", 2, "maze", maze(4, 4, [3, 5, 10, 12], 0, 15), "aux"),
+      mech("eiffel_08", "view", 3, "viewpoint", view([
+        { id: "H", label_zh: "上冠", initial_depth: 0, depth: 1 },
+        { id: "L", label_zh: "下冠", initial_depth: 1, depth: 0 },
+      ]), "aux"),
     ],
     hintLines: [
-      ["先完成这一层的钢梁和铆钉，再去接线。", "", ""],
-      ["四盏灯要从电源开始，由下往上一盏一盏接。", "L1", "看最下面那盏还没亮的灯"],
-      ["B1 到 0°，B2 到 90°，B3 到 180°，B4 到 270°，点 B 和 D。然后按电源、灯 1、灯 2、灯 3、灯 4 接线，最后点主铆钉。", "M1", "最后看主铆钉"],
+      ["三段都要过。正面看齐的梁，侧面未必在正确的一层。", "", ""],
+      ["右冠和左脚各点一次。通道先向右再向下绕开挡梁。", "B", "看右冠"],
+      ["右冠、左脚各转一次，四块按淡影放下。通道 6 步走到右下。侧面把上冠拨到远侧，下冠拨到近侧。", "H", "看上冠"],
     ],
   }),
 ];

@@ -2,20 +2,20 @@ type Box = { x: number; y: number; w: number; h: number };
 type Pt = [number, number];
 
 const places: Record<string, string> = {
-  "eiffel_01:1": "塔基拱门",
-  "eiffel_02:1": "铆钉工作台",
-  "eiffel_03:1": "一层铁骨",
-  "eiffel_03:2": "第一串灯",
-  "eiffel_04:1": "脚手架上的一跨",
-  "eiffel_05:1": "斜杆后面的正梁",
-  "eiffel_06:1": "第一道闸",
-  "eiffel_06:2": "第二道灯",
-  "eiffel_06:3": "第三道铆钉",
-  "eiffel_07:1": "灯带铁骨",
-  "eiffel_07:2": "由下往上点亮",
-  "eiffel_08:1": "塔冠接头",
-  "eiffel_08:2": "四盏冠灯",
-  "eiffel_08:3": "主铆钉",
+  "eiffel_01:1": "塔基拼图",
+  "eiffel_02:1": "转正的铁骨",
+  "eiffel_03:1": "拱门碎片",
+  "eiffel_03:2": "打开的通道",
+  "eiffel_04:1": "脚手架通道",
+  "eiffel_05:1": "侧面的层",
+  "eiffel_06:1": "第一道踏板",
+  "eiffel_06:2": "第二道通道",
+  "eiffel_06:3": "侧面主梁",
+  "eiffel_07:1": "踏板",
+  "eiffel_07:2": "带空板的通道",
+  "eiffel_08:1": "冠架",
+  "eiffel_08:2": "最后的通道",
+  "eiffel_08:3": "侧面冠梁",
 };
 
 type Mood = "dusk" | "day" | "night" | "shop";
@@ -288,7 +288,6 @@ export function scenery(levelId: string, stage: number, box: Box, play: Box): st
     <rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="url(#${gid})"/>
     ${picture}
     ${stagePlate(play)}
-    ${levelId === "eiffel_05" ? `<path class="decoy" d="M${play.x} ${play.y} L${play.x + play.w} ${play.y + play.h} M${play.x + play.w} ${play.y} L${play.x} ${play.y + play.h}"/>` : ""}
     <rect class="plaque" x="${box.x + 0.16}" y="${box.y + 0.14}" width="${plaqueW}" height="0.38" rx="0.12"/>
     <text class="place" x="${box.x + 0.32}" y="${box.y + 0.4}">${label}</text>
   </g>`;
