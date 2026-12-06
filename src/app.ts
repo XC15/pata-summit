@@ -362,21 +362,32 @@ export class Game {
       const col = index % params.cols;
       const row = Math.floor(index / params.cols);
       const tile = params.tiles.find((item) => item.slot === index);
-      return `<rect class="slot-well" data-slot="${index}" data-mech="${id}" x="${col - 0.42}" y="${row - 0.42}" width="0.84" height="0.84" rx="0.12"></rect>
+      return `<rect class="slot-well" data-slot="${index}" data-mech="${id}" x="${col - 0.42}" y="${row - 0.42}" width="0.84" height="0.84" rx="0.14"></rect>
         <g class="ghost" transform="translate(${col} ${row})">${tileMark(tile?.motif ?? "bar")}</g>`;
     }).join("");
     const loose = params.tiles.filter((item) => runtime.slot[item.id] == null);
+    const span = Math.max(params.cols, params.tiles.length);
+    const tray = `<rect class="tray" x="-0.55" y="${params.rows + 0.38}" width="${span + 0.1}" height="1.22" rx="0.18"></rect>`;
     const tiles = params.tiles.map((item) => {
       const placed = runtime.slot[item.id];
       const col = placed == null ? loose.indexOf(item) : placed % params.cols;
       const row = placed == null ? params.rows + 0.95 : Math.floor(placed / params.cols);
       const rot = runtime.rot[item.id] ?? 0;
       return `<g class="tile${placed == null ? "" : " locked"}${highlight === item.id ? " hi" : ""}" data-tile="${item.id}" data-mech="${id}" data-rot="${rot}" transform="translate(${col} ${row})" role="button" aria-label="${esc(item.label_zh)}">
-        <g transform="rotate(${rot})"><rect class="tile-body" x="-0.32" y="-0.32" width="0.64" height="0.64" rx="0.1"></rect>${tileMark(item.motif)}<polygon class="nock" points="0,-0.24 0.08,-0.14 -0.08,-0.14"></polygon></g>
+        <g transform="rotate(${rot})">
+          <rect class="tile-body" x="-0.32" y="-0.32" width="0.64" height="0.64" rx="0.12"></rect>
+          <rect class="sheen" x="-0.24" y="-0.26" width="0.16" height="0.46" rx="0.06"></rect>
+          ${tileMark(item.motif)}
+          <polygon class="nock" points="0,-0.24 0.09,-0.13 -0.09,-0.13"></polygon>
+          <circle class="rivet-dot" cx="-0.22" cy="-0.22" r="0.035"></circle>
+          <circle class="rivet-dot" cx="0.22" cy="-0.22" r="0.035"></circle>
+          <circle class="rivet-dot" cx="-0.22" cy="0.22" r="0.035"></circle>
+          <circle class="rivet-dot" cx="0.22" cy="0.22" r="0.035"></circle>
+        </g>
         <text class="tile-label" y="0.52">${esc(item.label_zh)}</text>
       </g>`;
     }).join("");
-    return wells + tiles;
+    return wells + tray + tiles;
   }
 
   private mazeSvg(id: string, params: MazeParams, state: PuzzleState): string {
@@ -389,30 +400,39 @@ export class Game {
       const goal = index === params.goal;
       const kind = wall ? "maze-wall" : goal ? "maze-goal" : trap ? "maze-trap" : "maze-floor";
       const hit = wall ? "" : ` data-cell="${index}" data-mech="${id}" role="button"`;
-      const label = goal ? `<text class="goal-label" x="${col}" y="${row + 0.08}">出口</text>` : "";
-      return `<rect class="${kind}"${hit} x="${col - 0.46}" y="${row - 0.46}" width="0.92" height="0.92" rx="0.08"></rect>${label}`;
+      const grain = wall ? "" : `<path class="${trap ? "crack" : "plank-line"}" d="M${col - 0.28} ${row - 0.12} H${col + 0.28} M${col - 0.28} ${row + 0.12} H${col + 0.28}"/>`;
+      const bolts = wall ? `<circle class="rivet-dot" cx="${col - 0.28}" cy="${row - 0.28}" r="0.04"></circle><circle class="rivet-dot" cx="${col + 0.28}" cy="${row + 0.28}" r="0.04"></circle>` : "";
+      const gate = goal ? `<path class="archlet" d="M${col - 0.18} ${row + 0.16} Q${col} ${row - 0.22} ${col + 0.18} ${row + 0.16}"></path><text class="goal-label" x="${col}" y="${row + 0.28}">出口</text>` : "";
+      const home = index === params.start ? `<circle class="start-ring" cx="${col}" cy="${row}" r="0.3"></circle>` : "";
+      return `<rect class="${kind}"${hit} x="${col - 0.46}" y="${row - 0.46}" width="0.92" height="0.92" rx="0.1"></rect>${grain}${bolts}${home}${gate}`;
     }).join("");
     const col = runtime.cell % params.cols;
     const row = Math.floor(runtime.cell / params.cols);
-    return `${cells}<circle class="token" cx="${col}" cy="${row}" r="0.22"></circle>`;
+    return `${cells}<g class="token" transform="translate(${col} ${row})"><circle class="token-body" r="0.2"></circle><circle class="token-light" cy="-0.02" r="0.07"></circle></g>`;
   }
 
   private viewSvg(id: string, params: ViewpointParams, state: PuzzleState, highlight: string): string {
     const runtime = state.mechs[id];
     const side = runtime.view === "side";
+    const height = Math.max(0.9, params.pieces.length - 0.1);
     const lanes = side
-      ? `<rect class="lane" x="-0.55" y="-0.55" width="1.1" height="${params.pieces.length - 0.1}" rx="0.12"></rect><rect class="lane" x="1.15" y="-0.55" width="1.1" height="${params.pieces.length - 0.1}" rx="0.12"></rect><text class="lane-label" x="0" y="-0.7">近侧</text><text class="lane-label" x="1.7" y="-0.7">远侧</text>`
-      : `<rect class="pier" x="0.45" y="-0.55" width="0.8" height="${params.pieces.length - 0.1}" rx="0.08"></rect><text class="lane-label" x="0.85" y="-0.7">正面</text>`;
+      ? `<rect class="lane lane-near" x="-0.55" y="-0.55" width="1.1" height="${height}" rx="0.14"></rect><rect class="lane lane-far" x="1.15" y="-0.55" width="1.1" height="${height}" rx="0.14"></rect><text class="lane-label" x="0" y="-0.7">近侧</text><text class="lane-label" x="1.7" y="-0.7">远侧</text>`
+      : `<rect class="pier" x="0.42" y="-0.55" width="0.86" height="${height}" rx="0.08"></rect><path class="lattice-lite" d="M0.5 -0.4 L1.2 ${height - 0.7} M1.2 -0.4 L0.5 ${height - 0.7}"></path><text class="lane-label" x="0.85" y="-0.7">正面</text>`;
     const pieces = params.pieces.map((piece, index) => {
       const x = side ? (runtime.depth[piece.id] === 1 ? 1.7 : 0) : 0.85;
       return `<g class="piece${highlight === piece.id ? " hi" : ""}" data-piece="${piece.id}" data-mech="${id}" transform="translate(${x} ${index})" role="button" aria-label="${esc(piece.label_zh)}">
-        <rect class="piece-body" x="-0.42" y="-0.22" width="0.84" height="0.44" rx="0.08"></rect>
-        <text class="piece-label" y="0.06">${esc(piece.label_zh)}</text>
+        <rect class="piece-hit" x="-0.46" y="-0.24" width="0.92" height="0.48"></rect>
+        <rect class="flange" x="-0.4" y="-0.18" width="0.8" height="0.08" rx="0.02"></rect>
+        <rect class="web" x="-0.4" y="-0.06" width="0.8" height="0.12"></rect>
+        <rect class="flange" x="-0.4" y="0.1" width="0.8" height="0.08" rx="0.02"></rect>
+        <circle class="rivet-dot" cx="-0.3" cy="0" r="0.035"></circle>
+        <circle class="rivet-dot" cx="0.3" cy="0" r="0.035"></circle>
+        <text class="piece-label" y="0.4">${esc(piece.label_zh)}</text>
       </g>`;
     }).join("");
     const buttonY = params.pieces.length + 0.15;
     const caption = side ? "看正面" : "看侧面";
-    return `${lanes}${pieces}<g data-view="1" data-mech="${id}" role="button" aria-label="${caption}"><rect class="view-btn" x="-0.2" y="${buttonY}" width="2.1" height="0.52" rx="0.18"></rect><text class="view-btn-text" x="0.85" y="${buttonY + 0.33}">${caption}</text></g>`;
+    return `${lanes}${pieces}<g data-view="1" data-mech="${id}" role="button" aria-label="${caption}"><rect class="view-btn" x="-0.2" y="${buttonY}" width="2.1" height="0.52" rx="0.2"></rect><text class="view-btn-text" x="0.85" y="${buttonY + 0.33}">${caption}</text></g>`;
   }
 
   private highlightId(level: Level): string {

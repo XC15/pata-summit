@@ -257,8 +257,8 @@ function workshop(box: Box, play: Box): string {
     <rect class="bench-top" x="${box.x + 0.16}" y="${benchY - 0.08}" width="${box.w - 0.32}" height="0.1" rx="0.03"/>`;
 }
 
-function stagePlate(play: Box): string {
-  return `<rect class="stage" x="${play.x - 0.08}" y="${play.y - 0.08}" width="${play.w + 0.16}" height="${play.h + 0.16}" rx="0.2"/>`;
+function stagePlate(play: Box, gid: string): string {
+  return `<rect class="stage" fill="url(#${gid}-stage)" x="${play.x - 0.08}" y="${play.y - 0.08}" width="${play.w + 0.16}" height="${play.h + 0.16}" rx="0.22"/>`;
 }
 
 export function scenery(levelId: string, stage: number, box: Box, play: Box): string {
@@ -284,10 +284,14 @@ export function scenery(levelId: string, stage: number, box: Box, play: Box): st
         <stop offset="0" stop-color="${mood === "night" ? "#1a3348" : "#3d7594"}"/>
         <stop offset="1" stop-color="${mood === "night" ? "#0c1a28" : "#1c4a62"}"/>
       </linearGradient>
+      <radialGradient id="${gid}-stage" cx="0.5" cy="0.42" r="0.72">
+        <stop offset="0" stop-color="#1a2230" stop-opacity="0.9"/>
+        <stop offset="1" stop-color="#10141c" stop-opacity="0.62"/>
+      </radialGradient>
     </defs>
     <rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="url(#${gid})"/>
     ${picture}
-    ${stagePlate(play)}
+    ${stagePlate(play, gid)}
     <rect class="plaque" x="${box.x + 0.16}" y="${box.y + 0.14}" width="${plaqueW}" height="0.38" rx="0.12"/>
     <text class="place" x="${box.x + 0.32}" y="${box.y + 0.4}">${label}</text>
   </g>`;
