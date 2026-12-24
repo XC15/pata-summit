@@ -29,6 +29,7 @@ import {
 import type { AssemblyParams, Level, MazeParams, Mechanism, PuzzleState, Save, TileMotif, ViewpointParams } from "./types";
 
 type Screen =
+  | { name: "boot" }
   | { name: "map" }
   | { name: "tower"; towerId: string }
   | { name: "levels"; towerId: string }
@@ -96,6 +97,9 @@ export class Game {
   private view: PanoView | null = null;
   private frame: "frame_brass" | "frame_white" = "frame_brass";
   private coach = true;
+  private coachMap = true;
+  private bootBar = false;
+  private overlayReturn: { screen: Screen; overlay: Overlay } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: number | null = null;
   private gyroOrigin: { yaw: number; pitch: number; beta: number; gamma: number } | null = null;
@@ -107,12 +111,26 @@ export class Game {
 
   constructor(private root: HTMLElement) {
     this.save = loadSave();
+    this.screen = { name: "boot" };
     this.root.addEventListener("pointerdown", () => this.audio.setMusic(this.save.settings.music), { once: true });
     window.addEventListener("resize", () => {
       this.view?.resize();
       this.placePins();
     });
     this.render();
+    this.armBoot();
+  }
+
+  private armBoot(): void {
+    const reduce = this.save.settings.reduce_motion;
+    window.setTimeout(() => {
+      if (this.screen.name !== "boot") return;
+      this.bootBar = true;
+      this.render();
+    }, reduce ? 0 : 300);
+    window.setTimeout(() => {
+      if (this.screen.name === "boot") this.go({ name: "map" });
+    }, reduce ? 400 : 800);
   }
 
   private locked(): boolean {
@@ -120,8 +138,20 @@ export class Game {
   }
 
   private go(screen: Screen): void {
+    this.overlayReturn = null;
     this.disarmSummit();
     this.screen = screen;
+    this.overlay = null;
+    this.render();
+  }
+
+  private openSettings(): void {
+    if (this.screen.name === "puzzle") {
+      this.overlayReturn = { screen: this.screen, overlay: { name: "pause" } };
+    } else if (this.screen.name === "map") {
+      this.overlayReturn = { screen: this.screen, overlay: null };
+    }
+    this.screen = { name: "settings" };
     this.overlay = null;
     this.render();
   }
@@ -169,21 +199,37 @@ export class Game {
   }
 
   private markup(): string {
+    if (this.screen.name === "boot") return this.bootMarkup();
     if (this.screen.name === "summit") return this.summitMarkup();
     if (this.screen.name === "pano") return this.panoMarkup();
     return `${this.top()}${this.body()}${this.primary()}${this.dock()}${this.overlayMarkup()}`;
   }
 
+  private gearChip(): string {
+    return `<span class="gear-chip" aria-label="齿轮 ${this.save.gears}">${gearIcon()}${this.save.gears}</span>`;
+  }
+
   private top(): string {
-    if (this.screen.name === "settings" || this.screen.name === "credits" || this.screen.name === "ency") {
-      return `<header class="top"><b>${this.screen.name === "ency" ? "建筑百科" : this.screen.name === "credits" ? "图片来源" : "设置"}</b><span>齿轮 ${this.save.gears}</span></header>`;
+    const screen = this.screen;
+    if (screen.name === "puzzle" && this.puzzle) return this.puzzleTop();
+    if (screen.name === "collection") return `<header class="top"><b>图鉴</b>${this.gearChip()}</header>`;
+    if (screen.name === "settings" || screen.name === "credits" || screen.name === "ency") {
+      const title = screen.name === "ency" ? "建筑百科" : screen.name === "credits" ? "图片来源" : "设置";
+      return `<header class="top"><b>${title}</b>${this.gearChip()}</header>`;
     }
-    return `<header class="top"><span>齿轮 ${this.save.gears}</span></header>`;
+    if (screen.name === "card") return `<header class="top"><b>明信片</b>${this.gearChip()}</header>`;
+    if (screen.name === "levels") {
+      const tower = towers.find((item) => item.tower_id === screen.towerId);
+      return `<header class="top"><b>${esc(tower?.display_name_zh ?? "选关")}</b>${this.gearChip()}</header>`;
+    }
+    return `<header class="top">${this.gearChip()}</header>`;
   }
 
   private body(): string {
     const screen = this.screen;
-    if (screen.name === "map") return `<main class="content">${towers.map((tower) => this.towerCard(tower.tower_id)).join("")}<p class="muted photo-credit">塔卡是维基共享资源上的实拍，作者和许可见图片来源。</p></main>`;
+    if (screen.name === "map") {
+      return `<main class="content">${skyline()}<div class="tower-list">${towers.map((tower) => this.towerCard(tower.tower_id)).join("")}</div><p class="muted photo-credit">塔卡是维基共享资源上的实拍，作者和许可见图片来源。</p></main>`;
+    }
     if (screen.name === "tower") return `<main class="content">${this.towerDetail(screen.towerId)}</main>`;
     if (screen.name === "levels") return `<main class="content">${this.levelList(screen.towerId)}</main>`;
     if (screen.name === "puzzle") return `<main class="content">${this.puzzleBody()}</main>`;
@@ -191,7 +237,7 @@ export class Game {
     if (screen.name === "card") return `<main class="content">${this.cardBody(screen.postcardId)}</main>`;
     if (screen.name === "ency") return `<main class="content ency">${this.encyBody()}</main>`;
     if (screen.name === "settings") return `<main class="content settings-list">${this.settingsBody()}</main>`;
-    return `<main class="content"><h1>塔卡实拍</h1>${towerCredits()}<h1>全景</h1><p>${esc(panoramaMeta.attribution_zh)}</p><p class="muted">许可类型：占位绘制。commercial_use = false。不能进入商店包。</p></main>`;
+    return `<main class="content credits"><h1>塔卡实拍</h1>${towerCredits()}<p class="group-label">全景</p><p>${esc(panoramaMeta.attribution_zh)}</p><p class="muted">许可类型：占位绘制。commercial_use = false。不能进入商店包。</p></main>`;
   }
 
   private continueAction(): { label: string; act: string; id?: string } {
@@ -205,25 +251,32 @@ export class Game {
     return { label: "从埃菲尔铁塔开始", act: "play", id: "eiffel_01" };
   }
 
+  private wrapPrimary(inner: string, extra = ""): string {
+    return `<div class="thumb-stack">${extra}${inner}</div>`;
+  }
+
   private primary(): string {
     const screen = this.screen;
     if (screen.name === "map" || (screen.name === "levels" && screen.towerId === "eiffel")) {
       const item = this.continueAction();
-      return `<button class="primary" data-act="${item.act}" data-id="${item.id ?? ""}">${esc(item.label)}</button>`;
+      const coach = screen.name === "map" && this.coachMap && (this.save.levels.eiffel_01?.best_stars ?? 0) < 1
+        ? `<p class="coach-line">从埃菲尔铁塔开始</p>`
+        : "";
+      return this.wrapPrimary(`<button class="primary" data-act="${item.act}" data-id="${item.id ?? ""}">${esc(item.label)}</button>`, coach);
     }
     if (screen.name === "tower") {
       const unlocked = towerUnlocked(this.save, screen.towerId);
       const playable = levels.some((level) => level.tower_id === screen.towerId);
-      if (!unlocked) return `<button class="primary" disabled>通关上一座塔后解锁</button>`;
-      if (!playable) return `<button class="primary" disabled>关卡尚未收录</button>`;
+      if (!unlocked) return this.wrapPrimary(`<button class="primary" disabled>通关上一座塔后解锁</button>`);
+      if (!playable) return this.wrapPrimary(`<button class="primary" disabled>关卡尚未收录</button>`);
       const item = this.continueAction();
       if ((this.save.levels.eiffel_08?.best_stars ?? 0) >= 1 && !this.save.panorama_seen.eiffel) {
-        return `<button class="primary" data-act="summit">继续登顶</button>`;
+        return this.wrapPrimary(`<button class="primary" data-act="summit">继续登顶</button>`);
       }
       if ((this.save.levels.eiffel_08?.best_stars ?? 0) >= 1 && levels.every((level) => (this.save.levels[level.level_id]?.best_stars ?? 0) >= 1)) {
-        return `<button class="primary" data-act="pano">观看全景</button>`;
+        return this.wrapPrimary(`<button class="primary" data-act="pano">观看全景</button>`);
       }
-      return `<button class="primary" data-act="${item.act}" data-id="${item.id ?? ""}">${item.label === "再看全景" ? "观看全景" : esc(item.label)}</button>`;
+      return this.wrapPrimary(`<button class="primary" data-act="${item.act}" data-id="${item.id ?? ""}">${item.label === "再看全景" ? "观看全景" : esc(item.label)}</button>`);
     }
     if (screen.name === "collection") {
       return `<div class="tabs">${([["cards", "明信片"], ["pano", "全景"], ["ency", "百科"], ["badge", "徽章"]] as const).map(([id, label]) => {
@@ -266,7 +319,10 @@ export class Game {
       const open = levels.find((level) => levelOpen(this.save, level) && (this.save.levels[level.level_id]?.best_stars ?? 0) < 1);
       status = open ? `第 ${open.index} 关` : "已登顶";
     }
-    return `<button class="tower-card" data-act="tower" data-id="${tower.tower_id}">${towerPhoto(tower.tower_id, "thumb")}<span><strong>${esc(tower.display_name_zh)}</strong><span class="muted">${esc(status)}</span><span class="muted">碎片 ${towerId === "eiffel" ? fragments(this.save) : 0}/8</span></span></button>`;
+    const count = towerId === "eiffel" ? fragments(this.save) : 0;
+    const current = unlocked && playable && (this.continueAction().id?.startsWith(towerId) ?? false);
+    const cls = ["tower-card", unlocked ? "" : "is-locked", current ? "is-current" : ""].filter(Boolean).join(" ");
+    return `<button class="${cls}" data-act="tower" data-id="${tower.tower_id}">${towerPhoto(tower.tower_id, "thumb")}<span><strong>${esc(tower.display_name_zh)}</strong><span class="status-pill">${esc(status)}</span><span class="muted">碎片 ${count}/8</span>${fragDots(count)}</span></button>`;
   }
 
   private towerDetail(towerId: string): string {
@@ -274,24 +330,37 @@ export class Game {
     const unlocked = towerUnlocked(this.save, towerId);
     const badge = badgeState(this.save);
     const pano = (this.save.levels.eiffel_08?.best_stars ?? 0) >= 1;
-    const extra = towerId === "eiffel" && pano
-      ? `<button class="text-row" data-act="ency"><span>建筑百科</span></button><button class="text-row" data-act="collection"><span>明信片</span></button>`
-      : `<p class="muted">登顶后开放百科和明信片。</p>`;
-    return `${towerPhoto(tower.tower_id, "hero")}<h1>${esc(tower.display_name_zh)}</h1><p>${esc(tower.summary_zh)}</p><p>碎片 ${towerId === "eiffel" ? fragments(this.save) : 0}/8</p><p>徽章 ${towerId === "eiffel" ? badgeLabel(badge) : "未获得"}</p><p>全景 ${towerId === "eiffel" && pano ? (this.save.panorama_seen.eiffel ? "已观看" : "可观看") : "未开放"}</p>${unlocked ? "" : "<p class='muted'>这座塔还锁着。</p>"}${towerId === "eiffel" ? extra : unlocked ? "<p>试玩版只放入了埃菲尔铁塔的 8 关。解锁已经记下。</p>" : ""}`;
+    const count = towerId === "eiffel" ? fragments(this.save) : 0;
+    const panoLabel = towerId === "eiffel" && pano ? (this.save.panorama_seen.eiffel ? "已观看" : "可观看") : "未开放";
+    const extra = towerId === "eiffel"
+      ? pano
+        ? `<button class="text-row" data-act="ency"><span><strong>建筑百科</strong></span></button><button class="text-row" data-act="collection"><span><strong>明信片</strong></span></button>`
+        : `<article class="text-row is-locked"><span><strong>建筑百科</strong><span class="muted">登顶后开放</span></span></article><article class="text-row is-locked"><span><strong>明信片</strong><span class="muted">登顶后开放</span></span></article>`
+      : "";
+    const lockNote = unlocked ? "" : `<p class="muted">这座塔还锁着。</p>`;
+    const playNote = towerId === "eiffel" ? extra : unlocked ? `<p class="muted">试玩版只放入了埃菲尔铁塔的 8 关。解锁已经记下。</p>` : "";
+    return `${towerPhoto(tower.tower_id, "hero")}<h1>${esc(tower.display_name_zh)}</h1><p class="lede">${esc(tower.summary_zh)}</p>
+      <div class="stat-grid">
+        <div class="stat-card"><span class="stat-label">碎片</span><strong>${count}/8</strong>${fragDots(count)}</div>
+        <div class="stat-card"><span class="stat-label">徽章</span><strong>${towerId === "eiffel" ? badgeLabel(badge) : "未获得"}</strong></div>
+        <div class="stat-card"><span class="stat-label">全景</span><strong>${panoLabel}</strong></div>
+      </div>${lockNote}${playNote}`;
   }
 
   private levelList(towerId: string): string {
+    const nextId = this.continueAction().id;
     return levels.filter((level) => level.tower_id === towerId).map((level) => {
       const open = levelOpen(this.save, level);
       const record = this.save.levels[level.level_id];
       const stars = record?.best_stars ?? 0;
       const mark = !open ? "未解锁" : stars > 0 ? `${"★".repeat(stars)}${"☆".repeat(3 - stars)}  ${record.best_steps} 步` : "未通关";
-      const note = this.rowNote?.id === level.level_id ? `<span class="note">${esc(this.rowNote.text)}</span>` : "";
-      return `<button class="level-row" data-act="level" data-id="${level.level_id}"><span><strong>${level.index} ${esc(level.display_name_zh)}</strong>${note}<span class="muted">${mark}</span></span></button>`;
+      const note = this.rowNote?.id === level.level_id ? `<p class="note">${esc(this.rowNote.text)}</p>` : "";
+      const cls = ["level-row", !open ? "is-locked" : "", stars > 0 ? "is-cleared" : "", open && level.level_id === nextId ? "is-current" : ""].filter(Boolean).join(" ");
+      return `<button class="${cls}" data-act="level" data-id="${level.level_id}"><span class="level-index">${level.index}</span><span><strong>${esc(level.display_name_zh)}</strong><span class="muted">${mark}</span></span></button>${note}`;
     }).join("");
   }
 
-  private puzzleBody(): string {
+  private puzzleTop(): string {
     const level = levelById(this.screen.name === "puzzle" ? this.screen.levelId : "")!;
     const state = this.puzzle!;
     const cap = starCap({
@@ -302,12 +371,18 @@ export class Game {
     });
     const remain = level.step_limit == null ? null : level.step_limit - state.steps;
     const stage = currentStage(level, state) ?? level.stage_count;
+    const stars = `<span class="stars" aria-label="当前最多还能拿到 ${cap} 星">${[1, 2, 3].map((n) => `<span class="${n <= cap ? "on" : "off"}">★</span>`).join("")}</span>`;
+    return `<header class="top hud-top"><b class="hud-title">${esc(level.display_name_zh)}</b><span class="hud-meta"><span class="chip">步数 ${state.steps}</span>${stars}${cap < 3 ? `<span class="chip warn">最多${cap}星</span>` : ""}${remain != null && remain > 0 && remain <= 3 ? `<span class="chip warn">还可 ${remain} 步</span>` : ""}<span class="chip">第 ${stage}/${level.stage_count} 段</span></span></header>`;
+  }
+
+  private puzzleBody(): string {
+    const level = levelById(this.screen.name === "puzzle" ? this.screen.levelId : "")!;
+    const state = this.puzzle!;
     return `<div class="board-wrap">
-      <p class="hud"><b>${esc(level.display_name_zh)}</b><span>步数 ${state.steps}</span><span class="stars" aria-label="当前最多还能拿到 ${cap} 星">${[1, 2, 3].map((n) => `<span class="${n <= cap ? "on" : "off"}">★</span>`).join("")}</span>${cap < 3 ? `<span>最多${cap}星</span>` : ""}${remain != null && remain > 0 && remain <= 3 ? `<span>还可 ${remain} 步</span>` : ""}<span>第 ${stage}/${level.stage_count} 段</span></p>
       ${this.banner ? `<p class="banner">${esc(this.banner)}</p>` : ""}
       ${state.steps === 0 && level.intro_zh ? `<p class="intro">${esc(level.intro_zh)}</p>` : ""}
       ${this.toastText ? `<div class="toast"><p>${esc(this.toastText.text)}</p></div>` : ""}
-      ${this.boardSvg(level, state)}
+      <div class="board-frame">${this.boardSvg(level, state)}</div>
       ${this.overlay?.name === "hint" ? this.hintMarkup(level) : ""}
     </div>`;
   }
@@ -449,7 +524,7 @@ export class Game {
     const buy = next ? level.hints.find((hint) => hint.tier === next) : null;
     const buttons = buy ? `<div class="row">${buy.tier === 1 ? `<button data-act="wait" id="wait-label">${esc(this.waitLabel(level.level_id))}</button>` : ""}<button data-act="ad" disabled>广告暂不可用</button><button class="solid" data-act="gear">${buy.gear_cost} 齿轮</button></div>` : (shown < 3 ? "" : "");
     const label = text?.highlight_label_zh ? `<p class="muted">${esc(text.highlight_label_zh)}</p>` : "";
-    return `<section class="hint"><p>提示 ${Math.max(shown, next ?? shown)}/3</p>${text ? `<p>${esc(text.text_zh)}</p>${label}` : `<p class="muted">${next ? "这一级还没看。" : ""}</p>`}${next && shown > 0 ? "<p>看下一级</p>" : ""}${buttons}<p>齿轮 ${this.save.gears}</p></section>`;
+    return `<section class="hint"><p class="hint-kicker">提示 ${Math.max(shown, next ?? shown)}/3</p>${text ? `<p>${esc(text.text_zh)}</p>${label}` : `<p class="muted">${next ? "这一级还没看。" : ""}</p>`}${next && shown > 0 ? "<p>看下一级</p>" : ""}${buttons}<p class="muted">齿轮 ${this.save.gears}</p></section>`;
   }
 
   private waitLabel(levelId: string): string {
@@ -467,28 +542,43 @@ export class Game {
     const actions = level?.is_summit
       ? `<button class="solid" data-act="summit">登上塔顶</button>`
       : `<div class="row"><button data-act="levels">选关</button><button class="solid" data-act="next">下一关</button></div>`;
-    return `<div class="backdrop"><section class="sheet result"><p class="stars" aria-label="${item.stars} 星">${stars}</p><p>${esc(item.reason)}</p><p>${item.gears === 0 ? "这次没有新的齿轮" : `齿轮 +${item.gears}`}</p>${item.bonus ? "<p>含首通 +1</p>" : ""}<p>${esc(item.fragment)}</p>${item.postcard ? `<p>明信片：${esc(item.postcard)}</p>` : ""}${actions}</section></div>`;
+    return `<div class="backdrop"><section class="sheet result"><p class="stars" aria-label="${item.stars} 星">${stars}</p><p>${esc(item.reason)}</p>
+      <div class="reward-row"><span>${item.gears === 0 ? "这次没有新的齿轮" : `齿轮 +${item.gears}`}</span></div>
+      ${item.bonus ? `<div class="reward-row"><span>含首通 +1</span></div>` : ""}
+      <div class="reward-row"><span>${esc(item.fragment)}</span></div>
+      ${item.postcard ? `<div class="reward-row"><span>明信片：${esc(item.postcard)}</span></div>` : ""}
+      ${actions}</section></div>`;
   }
 
   private collectionBody(tab: "cards" | "pano" | "ency" | "badge"): string {
+    const later = lockedTowerSlots(["tokyo", "pisa"]);
     if (tab === "cards") {
       const owned = new Set(Object.values(this.save.levels).flatMap((record) => record.postcard_ids));
-      return postcards.map((card) => {
+      const lead = owned.size === 0 ? `<p class="empty-lead">登上塔后，明信片会收在这里。</p>` : "";
+      const eiffel = `<p class="group-label">埃菲尔铁塔</p>` + postcards.map((card) => {
         const level = levelById(card.unlock_level_id);
-        if (!owned.has(card.postcard_id)) return `<article class="text-row"><span><strong>${esc(card.title_zh)}</strong><span class="muted">通关第 ${level?.index ?? "?"} 关后收入</span></span></article>`;
-        return `<button class="text-row" data-act="card" data-id="${card.postcard_id}"><span><strong>${esc(card.title_zh)}</strong><span class="muted">已收入</span></span></button>`;
-      }).join("") || `<p>登上塔后，明信片会收在这里。</p>`;
+        if (!owned.has(card.postcard_id)) return `<article class="text-row is-locked"><span><strong>${esc(card.title_zh)}</strong><span class="muted">通关第 ${level?.index ?? "?"} 关后收入</span></span></article>`;
+        return `<button class="text-row" data-act="card" data-id="${card.postcard_id}"><span><strong>${esc(card.title_zh)}</strong><span class="status-pill">已收入</span></span></button>`;
+      }).join("");
+      return `${lead}${eiffel}${later}`;
     }
     if (tab === "pano") {
       const open = (this.save.levels.eiffel_08?.best_stars ?? 0) >= 1;
-      return open ? `<button class="text-row" data-act="pano"><span><strong>埃菲尔铁塔</strong><span class="muted">进入全景</span></span></button>` : `<article class="text-row"><span><strong>埃菲尔铁塔</strong><span class="muted">登顶后开放</span></span></article>`;
+      const eiffel = open
+        ? `<button class="text-row" data-act="pano"><span><strong>埃菲尔铁塔</strong><span class="muted">进入全景</span></span></button>`
+        : `<article class="text-row is-locked"><span><strong>埃菲尔铁塔</strong><span class="muted">登顶后开放</span></span></article>`;
+      return `${eiffel}${later}`;
     }
     if (tab === "ency") {
-      const open = (this.save.levels.eiffel_08?.encyclopedia_granted ?? false);
-      return open ? `<button class="text-row" data-act="ency"><span><strong>${esc(encyclopedia.title_zh)}</strong><span class="muted">可以阅读</span></span></button>` : `<article class="text-row"><span><strong>埃菲尔铁塔</strong><span class="muted">登顶后阅读</span></span></article>`;
+      const open = this.save.levels.eiffel_08?.encyclopedia_granted ?? false;
+      const eiffel = open
+        ? `<button class="text-row" data-act="ency"><span><strong>${esc(encyclopedia.title_zh)}</strong><span class="muted">可以阅读</span></span></button>`
+        : `<article class="text-row is-locked"><span><strong>埃菲尔铁塔</strong><span class="muted">登顶后阅读</span></span></article>`;
+      return `${eiffel}${later}`;
     }
     const badge = badgeState(this.save);
-    return `<article class="text-row"><span><strong>埃菲尔铁塔</strong><span class="muted">${badge === "none" ? "登顶后获得" : badge === "gold" ? "8 关全是 3 星" : "已登顶"}</span></span></article>`;
+    const eiffel = `<article class="text-row${badge === "none" ? " is-locked" : ""}"><span><strong>埃菲尔铁塔</strong><span class="muted">${badge === "none" ? "登顶后获得" : badge === "gold" ? "8 关全是 3 星" : "已登顶"}</span></span></article>`;
+    return `${eiffel}${later}`;
   }
 
   private cardBody(id: string): string {
@@ -503,16 +593,20 @@ export class Game {
 
   private settingsBody(): string {
     const settings = this.save.settings;
-    const row = (key: string, label: string, on: boolean) => `<button class="text-row" data-act="toggle" data-key="${key}"><span>${label}</span><span>${on ? "开" : "关"}</span></button>`;
+    const row = (key: string, label: string, on: boolean) => `<button class="text-row" data-act="toggle" data-key="${key}" aria-pressed="${on}"><span>${label}</span><span class="switch${on ? " on" : ""}" aria-hidden="true"></span></button>`;
     return `${row("music", "音乐", settings.music)}${row("sfx", "音效", settings.sfx)}${row("haptics", "震动", settings.haptics)}${row("gyro", "陀螺仪", settings.gyro)}${row("reduce_motion", "减弱动效", settings.reduce_motion)}
       <label class="text-row"><span>拖动灵敏度 ${settings.drag_sensitivity.toFixed(1)}</span><input data-set="drag" type="range" min="0.5" max="2" step="0.1" value="${settings.drag_sensitivity}"></label>
       <p class="muted">全景清晰度</p>
-      <div class="pin-row">${([["auto", "自动"], ["low", "省流量"], ["high", "高清"]] as const).map(([id, label]) => `<button data-act="quality" data-id="${id}">${settings.panorama_quality === id ? "● " : ""}${label}</button>`).join("")}</div>
+      <div class="pin-row seg">${([["auto", "自动"], ["low", "省流量"], ["high", "高清"]] as const).map(([id, label]) => `<button class="${settings.panorama_quality === id ? "on" : ""}" data-act="quality" data-id="${id}">${label}</button>`).join("")}</div>
       <button class="text-row" data-act="restore"><span>恢复购买</span></button>
       <button class="text-row" data-act="privacy"><span>隐私政策</span></button>
       <button class="text-row" data-act="credits"><span>图片来源</span></button>
       <button class="text-row" data-act="wipe"><span>清除本机试玩进度</span></button>
       <p class="muted">试玩 0.1 · 正式版引擎 Unity 2022 LTS</p>`;
+  }
+
+  private bootMarkup(): string {
+    return `<main class="splash"><svg class="splash-mark" viewBox="0 0 84 120" aria-hidden="true"><path d="M42 8 L62 112 H22 Z" fill="none" stroke="#d7a441" stroke-width="3"/><path d="M34 40 H50 M30 68 H54 M26 94 H58" stroke="#efe6d6" stroke-width="2"/><circle cx="42" cy="14" r="4" fill="#f3ecdf"/></svg><h1>爬塔：世界之巅</h1><div class="bar${this.bootBar ? " show" : ""}" aria-hidden="${this.bootBar ? "false" : "true"}"><span></span></div></main>`;
   }
 
   private summitMarkup(): string {
@@ -521,7 +615,7 @@ export class Game {
 
   private panoMarkup(): string {
     const pins = hotspots.map((hot) => `<button class="pin" data-act="hotspot" data-id="${hot.hotspot_id}" style="display:none">+</button>`).join("");
-    return `<header class="top"></header><main class="content pano-stage"><canvas class="pano"></canvas><div id="pins">${pins}</div><p class="attrib">${esc(panoramaMeta.attribution_zh)}</p><div class="loading-panel" id="pano-loading"><p class="loading-copy" id="pano-progress">正在展开全景 0%</p><div class="bar"><span id="pano-bar"></span></div></div>${this.coach ? `<p class="banner" id="coach">单指拖动环视</p>` : ""}</main><div id="toast"></div><div id="overlay"></div><footer class="dock wrap"><button data-act="tower" data-id="eiffel">返回</button><button data-act="hotlist">热点</button><button data-act="zoom-out">−</button><button data-act="zoom-in">+</button><button data-act="gyro">${this.save.settings.gyro ? "陀螺仪开" : "陀螺仪关"}</button><button data-act="postcard">明信片</button></footer>`;
+    return `<main class="content pano-stage"><canvas class="pano"></canvas><div id="pins">${pins}</div><div class="loading-panel" id="pano-loading"><p class="loading-copy" id="pano-progress">正在展开全景 0%</p><div class="bar"><span id="pano-bar"></span></div></div>${this.coach ? `<p class="banner" id="coach">单指拖动环视</p>` : ""}<p class="attrib">${esc(panoramaMeta.attribution_zh)}</p></main><div id="toast"></div><div id="overlay"></div><footer class="dock wrap"><button data-act="tower" data-id="eiffel">返回</button><button data-act="hotlist">热点</button><button data-act="zoom-out">−</button><button data-act="zoom-in">+</button><button data-act="gyro">${this.save.settings.gyro ? "陀螺仪开" : "陀螺仪关"}</button><button data-act="postcard">明信片</button></footer>`;
   }
 
   private overlayMarkup(): string {
@@ -529,29 +623,33 @@ export class Game {
     if (!this.overlay) return "";
     if (this.overlay.name === "pause") {
       const level = levelById(this.screen.name === "puzzle" ? this.screen.levelId : "");
-      return `<div class="backdrop" data-act="resume"><section class="card" data-act="stop"><p>${esc(level?.objective_zh ?? "")}</p><p class="muted">音乐 ${this.save.settings.music ? "开" : "关"} · 音效 ${this.save.settings.sfx ? "开" : "关"}</p><div class="choices"><button class="solid" data-act="resume">继续</button><button data-act="settings">设置</button></div></section></div>`;
+      return `<div class="backdrop" data-act="resume"><section class="card" data-act="stop"><h2>暂停</h2><p>${esc(level?.objective_zh ?? "")}</p><p class="muted">音乐 ${this.save.settings.music ? "开" : "关"} · 音效 ${this.save.settings.sfx ? "开" : "关"}</p><div class="choices"><button class="solid" data-act="resume">继续</button><button data-act="settings">设置</button></div></section></div>`;
     }
     if (this.overlay.name === "shop") {
-      return `<div class="backdrop"><section class="sheet"><p>去广告</p><button disabled>原型中未接通商店</button><p>齿轮 20</p><button disabled>原型中未接通商店</button><p>齿轮 60</p><button disabled>原型中未接通商店</button><button data-act="close">关闭</button></section></div>`;
+      return `<div class="backdrop"><section class="sheet"><h2>商店</h2>
+        <div class="sku"><p><strong>去广告</strong><span class="muted">之后不再请求插屏</span></p><button disabled>原型中未接通商店</button></div>
+        <div class="sku"><p><strong>齿轮 20</strong></p><button disabled>原型中未接通商店</button></div>
+        <div class="sku"><p><strong>齿轮 60</strong></p><button disabled>原型中未接通商店</button></div>
+        <button data-act="close">关闭</button></section></div>`;
     }
     if (this.overlay.name === "confirm") {
       const copy = this.overlay.kind === "leave"
-        ? ["返回选关？", "这一关要重新开始。", "返回"]
+        ? ["返回选关？", "这一关要重新开始。", "返回", ""]
         : this.overlay.kind === "restart"
-          ? ["重开本关？", "步数会清空。已看过的提示仍会计入星级，齿轮不退还。", "重开"]
-          : ["打开陀螺仪？", "将跟随手机转动环视。感到不适请关闭。", "打开"];
-      return `<div class="backdrop"><section class="sheet"><h2>${copy[0]}</h2><p>${copy[1]}</p><div class="row"><button data-act="close">取消</button><button class="solid" data-act="confirm" data-kind="${this.overlay.kind}">${copy[2]}</button></div></section></div>`;
+          ? ["重开本关？", "步数会清空。已看过的提示仍会计入星级，齿轮不退还。", "重开", ""]
+          : ["打开陀螺仪？", "将跟随手机转动环视。感到不适请关闭。", "打开", "solid"];
+      return `<div class="backdrop"><section class="sheet"><h2>${copy[0]}</h2><p>${copy[1]}</p><div class="row"><button class="quiet" data-act="close">取消</button><button class="${copy[3]}" data-act="confirm" data-kind="${this.overlay.kind}">${copy[2]}</button></div></section></div>`;
     }
     if (this.overlay.name === "hotspot") {
       const found = hotspots.find((item) => item.hotspot_id === (this.overlay as { id: string }).id);
-      return `<div class="backdrop"><section class="sheet"><p class="muted">${found?.category ?? ""}</p><h2>${esc(found?.title_zh ?? "")}</h2><p class="flag">资料未核</p><p>${esc(found?.body_zh ?? "")}</p><button data-act="close">关闭</button></section></div>`;
+      return `<div class="backdrop"><section class="sheet"><p class="muted">${esc(categoryLabel(found?.category ?? ""))}</p><h2>${esc(found?.title_zh ?? "")}</h2><p class="flag">资料未核</p><p>${esc(found?.body_zh ?? "")}</p><button data-act="close">关闭</button></section></div>`;
     }
     if (this.overlay.name === "hotlist") {
-      const rows = hotspots.map((hot) => `<button class="text-row" data-act="focus-hot" data-id="${hot.hotspot_id}"><span>${esc(hot.title_zh)}</span></button>`).join("");
+      const rows = hotspots.map((hot) => `<button class="sheet-row" data-act="focus-hot" data-id="${hot.hotspot_id}"><span>${esc(hot.title_zh)}</span><span class="muted">${esc(categoryLabel(hot.category))}</span></button>`).join("");
       return `<div class="backdrop"><section class="sheet"><h2>热点</h2>${rows}<button data-act="close">关闭</button></section></div>`;
     }
     if (this.overlay.name === "postcard") {
-      return `<div class="backdrop"><section class="sheet"><canvas class="preview" id="postcard-preview"></canvas><div class="choices"><button data-act="frame" data-id="frame_brass">黄铜</button><button data-act="frame" data-id="frame_white">白卡</button></div><input id="caption" maxlength="24" placeholder="埃菲尔铁塔塔冠"><p class="muted">署名会留在画面上</p><div class="row"><button data-act="close">返回</button><button class="solid" data-act="save-card">保存</button><button data-act="share-card">分享</button></div></section></div>`;
+      return `<div class="backdrop"><section class="sheet"><canvas class="preview" id="postcard-preview"></canvas><div class="choices"><button class="${this.frame === "frame_brass" ? "solid" : "quiet"}" data-act="frame" data-id="frame_brass">黄铜</button><button class="${this.frame === "frame_white" ? "solid" : "quiet"}" data-act="frame" data-id="frame_white">白卡</button></div><input id="caption" type="text" maxlength="24" placeholder="埃菲尔铁塔塔冠" autocomplete="off"><p class="muted">署名会留在画面上</p><div class="row"><button data-act="close">返回</button><button class="solid" data-act="save-card">保存</button><button data-act="share-card">分享</button></div></section></div>`;
     }
     return "";
   }
@@ -573,10 +671,13 @@ export class Game {
     if (act === "tower") this.go({ name: "tower", towerId: id || "eiffel" });
     else if (act === "back") this.back();
     else if (act === "collection") this.go({ name: "collection", tab: "cards" });
-    else if (act === "settings") this.go({ name: "settings" });
+    else if (act === "settings") this.openSettings();
     else if (act === "credits") this.go({ name: "credits" });
     else if (act === "levels") this.go({ name: "levels", towerId: "eiffel" });
-    else if (act === "play") this.startLevel(id || "eiffel_01");
+    else if (act === "play") {
+      this.coachMap = false;
+      this.startLevel(id || "eiffel_01");
+    }
     else if (act === "level") this.pickLevel(id);
     else if (act === "tab") this.go({ name: "collection", tab: (target.dataset.tab as "cards") || "cards" });
     else if (act === "card") this.go({ name: "card", postcardId: id });
@@ -619,7 +720,21 @@ export class Game {
 
   private back(): void {
     const screen = this.screen;
-    if (screen.name === "levels" || screen.name === "settings" || screen.name === "collection" || screen.name === "credits") this.go({ name: "map" });
+    if (screen.name === "credits") {
+      this.screen = { name: "settings" };
+      this.overlay = null;
+      this.render();
+      return;
+    }
+    if (screen.name === "settings" && this.overlayReturn) {
+      const ret = this.overlayReturn;
+      this.overlayReturn = null;
+      this.screen = ret.screen;
+      this.overlay = ret.overlay;
+      this.render();
+      return;
+    }
+    if (screen.name === "levels" || screen.name === "settings" || screen.name === "collection") this.go({ name: "map" });
     else if (screen.name === "tower" || screen.name === "card" || screen.name === "ency") this.go(screen.name === "tower" ? { name: "map" } : { name: "collection", tab: screen.name === "ency" ? "ency" : "cards" });
     else if (screen.name === "pano") this.go({ name: "tower", towerId: "eiffel" });
     else this.go({ name: "map" });
@@ -1236,5 +1351,57 @@ function towerCredits(): string {
 
 function cardArt(id: string): string {
   const hue = id.endsWith("01") ? "#e39a62" : id.endsWith("02") ? "#7eb6c9" : id.endsWith("03") ? "#d7a441" : "#f3ecdf";
-  return `<svg class="card-art" viewBox="0 0 320 180"><rect width="320" height="180" fill="#1c212b"/><path d="M160 20 L190 160 H130 Z" fill="none" stroke="${hue}" stroke-width="3"/><text x="20" y="28" fill="#efe6d6" font-size="14">试玩明信片</text></svg>`;
+  return `<svg class="card-art" viewBox="0 0 320 180"><rect width="320" height="180" rx="20" fill="#1c212b"/><path d="M160 20 L190 160 H130 Z" fill="none" stroke="${hue}" stroke-width="3"/><text x="20" y="28" fill="#efe6d6" font-size="14">试玩明信片</text></svg>`;
+}
+
+function gearIcon(): string {
+  return `<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="#d7a441" d="M6.6 1.2h2.8l.3 1.6a5.4 5.4 0 0 1 1.4.8l1.6-.6 1.4 2.4-1.3 1.1a5.4 5.4 0 0 1 0 1.6l1.3 1.1-1.4 2.4-1.6-.6a5.4 5.4 0 0 1-1.4.8l-.3 1.6H6.6l-.3-1.6a5.4 5.4 0 0 1-1.4-.8l-1.6.6L1.9 10l1.3-1.1a5.4 5.4 0 0 1 0-1.6L1.9 6.2 3.3 3.8l1.6.6a5.4 5.4 0 0 1 1.4-.8Zm1.4 4.2a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z"/></svg>`;
+}
+
+function fragDots(count: number): string {
+  return `<span class="frag-dots" aria-hidden="true">${Array.from({ length: 8 }, (_, index) => `<i class="${index < count ? "on" : ""}"></i>`).join("")}</span>`;
+}
+
+function lockedTowerSlots(ids: string[]): string {
+  return ids.map((id) => {
+    const tower = towers.find((item) => item.tower_id === id);
+    if (!tower) return "";
+    return `<article class="text-row is-locked"><span><strong>${esc(tower.display_name_zh)}</strong><span class="muted">登顶后开放</span></span></article>`;
+  }).join("");
+}
+
+function categoryLabel(category: string): string {
+  if (category === "structure") return "建筑结构";
+  if (category === "city_landmark") return "城市地标";
+  if (category === "history") return "历史";
+  if (category === "photo_angle") return "拍摄角度";
+  return category;
+}
+
+function skyline(): string {
+  return `<div class="skyline" aria-hidden="true"><svg viewBox="0 0 390 148">
+    <defs>
+      <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#3a4a5c" stop-opacity="0.9"/>
+        <stop offset="1" stop-color="#10141c" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <rect width="390" height="148" fill="url(#dusk)"/>
+    <g fill="none" stroke="#d7a441" stroke-width="1.6" opacity="0.9">
+      <path d="M118 132 L132 18 L146 132"/>
+      <path d="M124 70 H140 M122 96 H142 M120 118 H144"/>
+      <circle cx="132" cy="16" r="3" fill="#f3ecdf" stroke="none"/>
+    </g>
+    <g fill="none" stroke="#e39a62" stroke-width="1.6" opacity="0.88">
+      <path d="M214 132 L222 78 H248 L256 132"/>
+      <path d="M235 78 V22"/>
+      <path d="M226 96 H244 M224 112 H246"/>
+      <circle cx="235" cy="18" r="3" fill="#f0d48a" stroke="none"/>
+    </g>
+    <g fill="none" stroke="#efe6d6" stroke-width="1.6" opacity="0.78">
+      <path d="M292 132 L312 42 L318 44 L304 132"/>
+      <path d="M298 88 H312 M296 108 H314"/>
+    </g>
+    <path d="M0 132 H390" stroke="#d7a441" stroke-opacity="0.28"/>
+  </svg></div>`;
 }
