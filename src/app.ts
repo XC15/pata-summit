@@ -97,7 +97,6 @@ export class Game {
   private view: PanoView | null = null;
   private frame: "frame_brass" | "frame_white" = "frame_brass";
   private coach = true;
-  private coachMap = true;
   private bootBar = false;
   private overlayReturn: { screen: Screen; overlay: Overlay } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
@@ -259,10 +258,7 @@ export class Game {
     const screen = this.screen;
     if (screen.name === "map" || (screen.name === "levels" && screen.towerId === "eiffel")) {
       const item = this.continueAction();
-      const coach = screen.name === "map" && this.coachMap && (this.save.levels.eiffel_01?.best_stars ?? 0) < 1
-        ? `<p class="coach-line">从埃菲尔铁塔开始</p>`
-        : "";
-      return this.wrapPrimary(`<button class="primary" data-act="${item.act}" data-id="${item.id ?? ""}">${esc(item.label)}</button>`, coach);
+      return this.wrapPrimary(`<button class="primary" data-act="${item.act}" data-id="${item.id ?? ""}">${esc(item.label)}</button>`);
     }
     if (screen.name === "tower") {
       const unlocked = towerUnlocked(this.save, screen.towerId);
@@ -674,10 +670,7 @@ export class Game {
     else if (act === "settings") this.openSettings();
     else if (act === "credits") this.go({ name: "credits" });
     else if (act === "levels") this.go({ name: "levels", towerId: "eiffel" });
-    else if (act === "play") {
-      this.coachMap = false;
-      this.startLevel(id || "eiffel_01");
-    }
+    else if (act === "play") this.startLevel(id || "eiffel_01");
     else if (act === "level") this.pickLevel(id);
     else if (act === "tab") this.go({ name: "collection", tab: (target.dataset.tab as "cards") || "cards" });
     else if (act === "card") this.go({ name: "card", postcardId: id });

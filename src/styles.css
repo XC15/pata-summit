@@ -166,14 +166,6 @@ button, .primary {
 
 .thumb-stack .primary { margin: 0; }
 
-.coach-line {
-  margin: 0;
-  text-align: center;
-  color: var(--gold-soft);
-  font-size: 14px;
-  font-weight: 600;
-}
-
 .primary {
   margin: 0 16px 10px;
   border: 0;
